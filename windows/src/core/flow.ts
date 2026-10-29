@@ -42,6 +42,8 @@ export interface FlowPrefs {
   /** The keys of a shortcut of one's own (KeyboardEvent.code names), when `key` is "custom". */
   keyCombo: string[];
   edge: Edge;
+  /** Keep the resting pill on screen while dictation is on; off, it shows only while it has something to show. */
+  showPill: boolean;
   mic: string;
   keepDays: number;
   cleanup: boolean;

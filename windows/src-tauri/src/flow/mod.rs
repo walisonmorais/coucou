@@ -132,6 +132,7 @@ pub fn setup(app: &AppHandle) {
     pill::update(app, |s| {
         s.edge = pill::edge_name(prefs.edge).into();
         s.key = key_id(prefs.key, &prefs.key_combo);
+        s.hide_resting = !prefs.show_pill;
     });
     if prefs.enabled {
         enable(app, &flow);
@@ -518,6 +519,7 @@ pub fn flow_set_prefs(app: AppHandle, flow: State<Arc<Flow>>, prefs: Prefs) {
     pill::update(&app, |s| {
         s.edge = pill::edge_name(prefs.edge).into();
         s.key = key_id(prefs.key, &prefs.key_combo);
+        s.hide_resting = !prefs.show_pill;
     });
     let restart = before.key != prefs.key || before.key_combo != prefs.key_combo;
     if before.enabled && (!prefs.enabled || restart) {

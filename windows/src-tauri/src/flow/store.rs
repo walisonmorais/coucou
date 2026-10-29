@@ -95,6 +95,9 @@ pub struct Prefs {
     /// KeyboardEvent.code names ("AltLeft", "ShiftLeft", "KeyF").
     pub key_combo: Vec<String>,
     pub edge: Edge,
+    /// Keep the resting pill on screen while dictation is on. Off: it shows only while
+    /// there is something to show: a dictation, a call being recorded, an answer.
+    pub show_pill: bool,
     /// The microphone by name; empty is the system's default.
     pub mic: String,
     /// Days the history is kept: 0 = not kept, -1 = forever.
@@ -123,6 +126,7 @@ impl Default for Prefs {
             key: FlowKey::default(),
             key_combo: Vec::new(),
             edge: Edge::Bottom,
+            show_pill: true,
             mic: String::new(),
             keep_days: 30,
             cleanup: false,
