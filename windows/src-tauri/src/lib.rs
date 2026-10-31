@@ -21,6 +21,7 @@ mod markets;
 mod island;
 mod kimi_plan;
 mod local_chat;
+mod text_ai;
 mod log;
 mod lyrics;
 mod mail;
