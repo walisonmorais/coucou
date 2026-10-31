@@ -1118,6 +1118,8 @@ pub fn run() {
             app.manage(phone_link::PhoneLink::new(handle.clone()));
             tray::build(&handle)?;
             tray::set_move_enabled(&handle, island::floating_on(&loaded));
+            // Pages may invoke Flow commands as soon as WebView2 loads them.
+            flow::init(&handle);
             // Before the island: see create_settings_window.
             create_settings_window(&handle);
             // Same rule for Mochi's desktop window and the dictation pill.
