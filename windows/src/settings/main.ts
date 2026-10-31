@@ -884,6 +884,9 @@ const INTEGRATIONS: IntegrationDef[] = [
   // Nothing to enter either: any app in the Windows media controls.
   { id: "integration_nowplaying", name: "Now Playing", color: "#22D3EE", fields: [],
     hint: N_("Music and videos from any app in the Windows media controls, such as YouTube in your browser or Apple Music.") },
+  // Nothing to enter: the timer runs in the island.
+  { id: "integration_focus", name: "Focus timer", color: "#FB7185", fields: [],
+    hint: N_("A focus timer in the island: 25 minutes of focus, then a 5-minute break (15 after every fourth round). Mochi naps on breaks.") },
 ];
 
 const MAX_ACTIVE = MAX_DECLARED;
