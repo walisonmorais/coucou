@@ -115,6 +115,8 @@ export interface Settings {
   islandMove: string;
   /** Where the floating pill was dropped. Rust owns it: whatever the page sends back is ignored. */
   islandSpot?: { x: number; y: number } | null;
+  /** Mochi puts on headphones while he dances to music (Spotify or Now Playing). */
+  headphonesWithMusic: boolean;
   absenceInterval: number;
   /** Declared pills next to the main one (at most 4), in the order they were added. */
   activeIntegrations: string[];
@@ -192,6 +194,7 @@ export const DEFAULT_SETTINGS: Settings = {
   closedIsland: "mochi",
   islandStyle: "top",
   islandMove: "drag",
+  headphonesWithMusic: false,
   absenceInterval: 180,
   activeIntegrations: [
     "integration_resend", "integration_n8n", "integration_vercel", "integration_github",

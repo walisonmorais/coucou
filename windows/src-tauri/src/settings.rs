@@ -131,6 +131,8 @@ pub struct Settings {
     /// top centre of the island's display). Owned by the Rust side (island.rs)
     /// — what a webview sends back is ignored.
     pub island_spot: Option<IslandSpot>,
+    /// Mochi puts on headphones while he dances to music. Off by default.
+    pub headphones_with_music: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -212,6 +214,7 @@ impl Default for Settings {
             island_style: "top".into(),
             island_move: "drag".into(),
             island_spot: None,
+            headphones_with_music: false,
         }
     }
 }
@@ -517,7 +520,8 @@ mod tests {
   "closedIsland": "music",
   "islandStyle": "floating",
   "islandMove": "modifier",
-  "islandSpot": { "x": 1200.5, "y": 980.0 }
+  "islandSpot": { "x": 1200.5, "y": 980.0 },
+  "headphonesWithMusic": true
 }"##;
 
     fn custom() -> Value {
@@ -1044,6 +1048,7 @@ mod tests {
                 "islandStyle",
                 "islandMove",
                 "islandSpot",
+                "headphonesWithMusic",
             ]
         );
         let _ = std::fs::remove_dir_all(&dir);
