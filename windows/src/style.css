@@ -3763,3 +3763,13 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   letter-spacing: -2px;
   white-space: nowrap;
 }
+
+/* A column's player card is narrow: the lyric line (or artist · album) takes
+   two lines beside the cover rather than being cut short. */
+#island.column .np-sub {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 14px;
+}
