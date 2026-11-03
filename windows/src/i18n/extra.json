@@ -7549,21 +7549,6 @@
       "ko": "나만의 단축키…",
       "ja": "自分のショートカット…"
     },
-    "Your shortcut": {
-      "zh-Hans": "你的快捷键",
-      "hi": "आपका शॉर्टकट",
-      "es": "Tu atajo",
-      "ar": "اختصارك",
-      "fr": "Votre raccourci",
-      "bn": "আপনার শর্টকাট",
-      "pt-BR": "Seu atalho",
-      "ru": "Ваше сочетание",
-      "id": "Pintasan Anda",
-      "de": "Dein Tastenkürzel",
-      "tr": "Kısayolunuz",
-      "ko": "내 단축키",
-      "ja": "あなたのショートカット"
-    },
     "Hold the keys together to dictate. Its letter no longer reaches the app in front while you hold them.": {
       "zh-Hans": "同时按住这些键即可听写。按住期间，其中的字母键不会传给前台应用。",
       "hi": "बोलकर लिखने के लिए ये कुंजियाँ एक साथ दबाए रखें। दबाए रखने के दौरान इसका अक्षर सामने वाले ऐप तक नहीं पहुँचता।",
