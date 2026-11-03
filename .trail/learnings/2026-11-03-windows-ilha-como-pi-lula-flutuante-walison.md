@@ -38,3 +38,5 @@ Como funciona:
 - Compacta em pé: dia da semana, data em números (ordem do idioma) e hora em três linhas, centralizados com o plano entre o Mochi e a grade (standingMiddle).
 - A tela da engrenagem (view "settings") também tem coluna.
 - Pílula fechada em pé: o usuário pediu texto legível (sem girar). Ficou com 40 px de largura (STANDING_CLOSED_W) e linhas curtas empilhadas, como a compacta (standingClosedText): data e hora em 3 linhas, plano só com o percentual, música com as letras em pé (text-orientation: upright). Texto girado (writing-mode sem upright) foi descartado por ser difícil de ler.
+- A classe `.vertical` tem que estar na ilha antes de medir a pílula fechada (updateClosed aplica ela também): sem isso, ao fechar a ilha, o texto era medido deitado, numa linha, e a pílula em pé ficava no tamanho mínimo (o título da música cortava em 80 px).
+- Com o PR #1026 (Tocando agora), a pílula fechada no estilo música lê State.playingTrack (Spotify primeiro, depois Tocando agora), não só o Spotify.

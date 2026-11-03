@@ -315,6 +315,14 @@ class AppState {
     return musicPlaying(Spotify.state, active) || musicPlaying(NowPlaying.state, active, NOWPLAYING_ID);
   }
 
+  /** What plays on a declared player pill (Spotify first), for the closed island. */
+  get playingTrack(): { title: string; artist: string } | null {
+    const active = sanitizeDeclared(this.settings, this.os).activeIntegrations;
+    if (musicPlaying(Spotify.state, active)) return Spotify.state.track;
+    if (musicPlaying(NowPlaying.state, active, NOWPLAYING_ID)) return NowPlaying.state.track;
+    return null;
+  }
+
   get otherTasks(): AgentTask[] {
     return this.tasks.filter((t) => t.id !== this.focusId);
   }

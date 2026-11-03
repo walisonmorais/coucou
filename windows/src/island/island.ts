@@ -21,7 +21,7 @@ import {
 } from "../core/layout";
 import { Sound } from "../core/sound";
 import { State } from "../core/state";
-import { NOWPLAYING_ID, SPOTIFY_ID, Spotify, islandDances } from "../core/spotify";
+import { NOWPLAYING_ID, SPOTIFY_ID, islandDances } from "../core/spotify";
 import { BotEngine, hexToRGB } from "../mochi/engine";
 import { Greeting } from "../mochi/greeting";
 import { createMiniBot, pruneMiniBots, syncMiniBotStates, tickMiniBots } from "../mochi/minibots";
@@ -1023,16 +1023,19 @@ export class Island {
    */
   private updateClosed() {
     const style = this.closedStyle;
-    const track = Spotify.state.track;
+    // What plays on Spotify or, failing it, on Now Playing (any app).
+    const track = State.playingTrack;
     const content: ClosedContent | null = State.mode === "hidden" || this.collapsed
       ? closedContent(style, {
         now: new Date(),
         locale: language(),
         planUsage: State.planUsage,
-        music: State.spotifyPlaying && track ? { title: track.title, artist: track.artist } : null,
+        music: track ? { title: track.title, artist: track.artist } : null,
       })
       : null;
     const standing = this.standing;
+    // The line is measured as it will be drawn: standing or lying, before the next frame says.
+    if (this.islandEl.classList.contains("vertical") !== standing) this.islandEl.classList.toggle("vertical", standing);
     const key = content ? `${style}|${content.text}|${content.dot ?? ""}|${content.note}|${standing}` : style;
     const shown = State.mode === "hidden" && this.closedShows;
     this.closedEl.classList.toggle("on", shown && content != null);

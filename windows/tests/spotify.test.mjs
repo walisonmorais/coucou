@@ -335,6 +335,7 @@ test("Now Playing follows its own events: the pill wears the title, the cover is
   assert.equal(task().name, "Lo-fi beats", "a video with no album is no ad");
   assert.equal(Spotify.state.track, null, "Spotify's pill is untouched");
   assert.ok(State.spotifyPlaying, "Mochi dances to it");
+  assert.equal(State.playingTrack?.title, "Lo-fi beats", "the closed island shows what plays in any app");
   assert.equal(island.reveals, 1, "music starting shows the island, as Spotify's does");
 
   emit("nowplaying-artwork", { artUrl: "smtc:7", dataUrl: "data:image/png;base64,BB" });
@@ -344,6 +345,7 @@ test("Now Playing follows its own events: the pill wears the title, the cover is
   emit("nowplaying", { ...IDLE_NOW_PLAYING, running: true });
   assert.equal(task().name, "Now Playing");
   assert.ok(!State.spotifyPlaying);
+  assert.equal(State.playingTrack, null);
 });
 
 test("Now Playing counts only on its own declared pill, and Mochi dances on its card", () => {
