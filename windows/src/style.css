@@ -87,6 +87,12 @@ body {
   border-radius: inherit;
 }
 
+/* Move the island (tray): the floating pill waits for the press that moves it. */
+#island.move-armed {
+  cursor: move;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55);
+}
+
 #bot-canvas,
 #greeting-canvas {
   position: absolute;
@@ -3595,4 +3601,165 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
 }
 ::-webkit-scrollbar-thumb:hover {
   background-color: rgba(255, 255, 255, 0.3);
+}
+
+/* ── Column: the floating pill near a side of the screen ────────────────────
+   island/floating.ts. The open island is narrow and tall: Mochi centred at the
+   top of the card, its content stacked under him. Only for the views that
+   have a column layout (hasColumnLayout); the island adds .column to itself. */
+
+/* Room under Mochi: he sits 12 px down the card, 46 px tall. */
+#island.column {
+  --column-top: 66px;
+}
+
+#island.column .overview {
+  flex-direction: column;
+}
+
+#island.column .overview > .left {
+  flex: 0 0 156px;
+  width: auto;
+}
+
+#island.column .overview > .right {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+#island.column .overview > .left > .card {
+  padding-top: calc(var(--column-top) - 4px);
+}
+
+/* What made room for Mochi on the left now starts at the card's edge. */
+#island.column .who,
+#island.column .int-card,
+#island.column .diff-card,
+#island.column .plan-head,
+#island.column .plan-rows,
+#island.column .np-card {
+  padding-left: 14px;
+}
+
+#island.column .ticker {
+  margin-left: 14px;
+}
+
+#island.column .card-body,
+#island.column .int-card,
+#island.column .np-card {
+  padding-top: 0;
+}
+
+/* The cards built from a stack (approval, question, error, finished, empty…). */
+#island.column .view .card > .stack {
+  padding: var(--column-top) 16px 14px !important;
+  flex-direction: column !important;
+  justify-content: flex-start;
+  align-items: stretch !important;
+  gap: 8px !important;
+}
+
+#island.column .view .card > .stack > .grow {
+  display: none;
+}
+
+#island.column .stack .who {
+  padding: 0;
+}
+
+#island.column .stack .actions {
+  flex-wrap: wrap;
+}
+
+#island.column .stack .actions:not(.options) > .btn {
+  flex: 1 1 0;
+  justify-content: center;
+}
+
+#island.column .stack > .btn {
+  align-self: stretch;
+  justify-content: center;
+}
+
+/* Claude's final message gets three lines instead of one. */
+#island.column .title.one-line {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+#island.column .question-text {
+  -webkit-line-clamp: 4;
+}
+
+#island.column .chat-body {
+  padding: var(--column-top) 14px 14px;
+}
+
+/* The command being approved: up to three lines rather than cut short. */
+#island.column .code {
+  white-space: normal;
+  word-break: break-all;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}
+
+/* ── Standing pill: the floating pill near a side of the screen ─────────────
+   island/floating.ts standingPill. Compact: Mochi on top, the time, the plan,
+   the agents' grid at the bottom (placed by island.ts). Closed: its one line
+   turned on its side. */
+
+/* Placed by island.ts (standingMiddle): centred between Mochi and the grid. */
+#island.vertical #island-clock {
+  left: 0;
+  right: 0;
+  flex-direction: column;
+  white-space: pre-line;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 15px;
+}
+
+#island.vertical #compact-plan {
+  left: 50%;
+  right: auto !important;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  font-size: 10px;
+}
+
+/* The in-island settings as a column: rows wrap rather than run off. */
+#island.column .settings-row {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+#island.vertical #compact-plan .compact-plan-dot {
+  display: none;
+}
+
+/* Closed and standing: short upright lines one under another (the dot or the
+   note above them). A song's title keeps its letters upright, stacked. */
+#island.vertical #island-closed {
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px 0;
+  font-size: 11px;
+  line-height: 14px;
+}
+
+#island.vertical #island-closed .text {
+  white-space: pre-line;
+  text-align: center;
+}
+
+#island.vertical #island-closed.upright .text {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  letter-spacing: -2px;
+  white-space: nowrap;
 }

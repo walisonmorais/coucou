@@ -324,6 +324,140 @@ pub fn calculate_zoom_correction(current_zoom: f64, scale: f64, dpr: f64) -> Opt
 }
 
 #[cfg(test)]
+mod floating_tests {
+    use super::*;
+
+    /// A 1920×1080 display with a 48 px taskbar at the bottom.
+    const SCREEN: Area = Area { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0 };
+    const WORK: Area = Area { x: 0.0, y: 0.0, w: 1920.0, h: 1032.0 };
+
+    #[test]
+    fn a_spot_off_the_display_comes_back_whole() {
+        // In a corner the pill stands up (52 × 168).
+        assert_eq!(clamp_spot((-50.0, -50.0), WORK, 1.0), (26.0, 84.0));
+        assert_eq!(clamp_spot((5000.0, 5000.0), WORK, 1.0), (1920.0 - 26.0, 1032.0 - 84.0));
+        // At 150 % the pill is bigger, so it stays further from the edges.
+        assert_eq!(clamp_spot((0.0, 0.0), WORK, 1.5), (39.0, 126.0));
+        // In the middle third it lies (288 × 32).
+        assert_eq!(clamp_spot((960.0, -50.0), WORK, 1.0), (960.0, 16.0));
+    }
+
+    #[test]
+    fn the_pill_opens_down_from_the_top_half_and_up_from_the_bottom_half() {
+        assert!(!opens_up(100.0, WORK));
+        assert!(opens_up(1000.0, WORK));
+    }
+
+    #[test]
+    fn near_the_top_the_panel_hangs_from_the_pill() {
+        let (pos, lay) = floating_place((960.0, 40.0), WORK, SCREEN, 1.0, (720.0, 320.0), false);
+        assert_eq!(pos, (600, 24));
+        assert_eq!(lay, IslandLayout { floating: true, up: false, column: false, cx: 360.0, edge: 0.0 });
+    }
+
+    #[test]
+    fn at_a_side_the_standing_pill_opens_from_its_top_or_bottom_end() {
+        // Bottom left: the standing pill's bottom end is the line the column stands on.
+        let spot = grid_spot(6, WORK, 1.0);
+        let (pos, lay) = floating_place(spot, WORK, SCREEN, 1.0, (PANEL_W, COLUMN_H), false);
+        assert!(lay.up && lay.column);
+        assert_eq!(pos.1 as f64 + lay.edge, spot.1 + V_PILL_H / 2.0);
+        // Dropped low at the side, its bottom end stays where it was let go.
+        assert_eq!(spot_from_drop(800.0, 944.0, 30.0, WORK, 1.0).1, 944.0 - V_PILL_H / 2.0);
+    }
+
+    #[test]
+    fn in_a_side_third_the_island_opens_as_a_column() {
+        assert!(opens_as_column(200.0, WORK));
+        assert!(opens_as_column(1800.0, WORK));
+        assert!(!opens_as_column(960.0, WORK));
+        assert_eq!(panel_size((156.0, 516.0), WORK, 1.0), (PANEL_W, COLUMN_H));
+        assert_eq!(panel_size((960.0, 516.0), WORK, 1.0), (PANEL_W, PANEL_H));
+    }
+
+    #[test]
+    fn a_tall_column_panel_stays_on_screen_and_the_island_moves_down_inside_it() {
+        // Middle left, at 150 %: a 1080 px tall display, the column panel 840 px tall.
+        let work = Area { x: 0.0, y: 0.0, w: 1920.0, h: 1032.0 };
+        let spot = grid_spot(3, work, 1.5);
+        let size = (PANEL_W * 1.5, COLUMN_H * 1.5);
+        let (pos, lay) = floating_place(spot, work, SCREEN, 1.5, size, false);
+        assert!(lay.column && !lay.up);
+        assert_eq!(pos.1 as f64 + size.1, 1080.0, "the panel's bottom on the screen's bottom");
+        // The pill's top edge, measured from the window's top, in CSS px.
+        let top = spot.1 - V_PILL_H / 2.0 * 1.5;
+        assert!((lay.edge - (top - pos.1 as f64) / 1.5).abs() < 0.01);
+        assert!(lay.edge > 0.0);
+    }
+
+    #[test]
+    fn near_the_bottom_the_panel_stands_on_the_pill() {
+        let (pos, lay) = floating_place((960.0, 1000.0), WORK, SCREEN, 1.0, (720.0, 320.0), false);
+        // The pill's bottom edge (1016) is the window's bottom edge.
+        assert_eq!(pos, (600, 1016 - 320));
+        assert!(lay.up);
+    }
+
+    #[test]
+    fn in_a_corner_the_panel_stays_on_screen_and_the_island_moves_inside_it() {
+        let (pos, lay) = floating_place((150.0, 1000.0), WORK, SCREEN, 1.0, (720.0, 320.0), false);
+        assert_eq!(pos.0, 0);
+        assert_eq!(lay.cx, 150.0);
+    }
+
+    #[test]
+    fn the_folded_window_is_the_pill_itself() {
+        // The closed pill (200×24) in the lower half: its bottom edge on the compact pill's.
+        let (pos, lay) = floating_place((960.0, 1000.0), WORK, SCREEN, 1.0, (200.0, 24.0), true);
+        assert_eq!(pos, (860, 1016 - 24));
+        assert_eq!(lay.cx, 100.0);
+    }
+
+    #[test]
+    fn a_drop_keeps_the_edge_the_island_opens_from() {
+        // Dropped high up: the top edge stays.
+        assert_eq!(spot_from_drop(100.0, 124.0, 800.0, WORK, 1.0), (800.0, 116.0));
+        // Dropped low: the bottom edge stays.
+        assert_eq!(spot_from_drop(900.0, 924.0, 800.0, WORK, 1.0), (800.0, 908.0));
+    }
+
+    #[test]
+    fn the_grid_points_sit_inside_the_work_area_with_a_margin() {
+        // The side columns hold the standing pill (52 × 168), the middle one the lying pill.
+        assert_eq!(grid_spot(0, WORK, 1.0), (38.0, 96.0));
+        assert_eq!(grid_spot(1, WORK, 1.0), (960.0, 28.0));
+        assert_eq!(grid_spot(3, WORK, 1.0), (38.0, 516.0));
+        assert_eq!(grid_spot(4, WORK, 1.0), (960.0, 516.0));
+        assert_eq!(grid_spot(8, WORK, 1.0), (1920.0 - 38.0, 1032.0 - 96.0));
+        // The bottom row opens upwards, the others downwards.
+        assert!(opens_up(grid_spot(7, WORK, 1.0).1, WORK));
+        assert!(!opens_up(grid_spot(4, WORK, 1.0).1, WORK));
+    }
+
+    #[test]
+    fn a_spot_on_a_grid_point_is_found_again_and_a_free_one_is_not() {
+        for cell in 0..9 {
+            assert_eq!(grid_cell(grid_spot(cell, WORK, 1.25), WORK, 1.25), Some(cell));
+        }
+        assert_eq!(grid_cell((700.0, 400.0), WORK, 1.0), None);
+    }
+
+    #[test]
+    fn a_pill_never_moved_sits_on_the_top_centre_point() {
+        let first = (WORK.x + WORK.w / 2.0, WORK.y + (PILL_H / 2.0 + FIRST_SPOT_GAP) * 1.5);
+        assert_eq!(grid_cell(first, WORK, 1.5), Some(1));
+    }
+
+    #[test]
+    fn a_folded_and_an_open_island_settle_on_the_same_spot() {
+        // The compact pill dropped low, then folded and placed again: same bottom edge.
+        let spot = spot_from_drop(900.0, 932.0, 800.0, WORK, 1.0);
+        let (pos, _) = floating_place(spot, WORK, SCREEN, 1.0, (200.0, 24.0), true);
+        assert_eq!(pos.1 + 24, 932);
+    }
+}
+
+#[cfg(test)]
 mod zoom_tests {
     use super::*;
 
@@ -425,8 +559,401 @@ fn top_inset_from(monitor_y: i32, work_y: i32) -> i32 {
     if (0..200).contains(&inset) { inset } else { 0 }
 }
 
+// ── Floating pill ─────────────────────────────────────────────────────────────
+//
+// With Settings → General → Island style on "Floating pill" the island leaves
+// the top edge: it is a pill the user drags anywhere, on any display. Its spot
+// is the centre of the compact island, in physical pixels of the virtual
+// desktop. In the upper half of its display the island opens downwards from
+// there, in the lower half upwards, so it never leaves the screen. Windows only:
+// Linux keeps the top edge (Wayland lets no app place its own window).
+
+/// The compact island, in logical px: the floating spot is its centre.
+pub const PILL_W: f64 = 288.0;
+pub const PILL_H: f64 = 32.0;
+/// Near a side of the screen the pill stands up (src/island/floating.ts V_PILL_*).
+pub const V_PILL_W: f64 = 52.0;
+pub const V_PILL_H: f64 = 168.0;
+/// Where a pill that was never moved sits: this far under the top of the work
+/// area, so it is the grid's top centre point.
+const FIRST_SPOT_GAP: f64 = GRID_MARGIN;
+/// How often the window follows the pointer during a drag.
+const DRAG_TICK_MS: u64 = 8;
+
+/// The panel's height while the pill is near a side of the screen: the island
+/// opens there as a narrow column (src/island/floating.ts), taller than wide.
+pub const COLUMN_H: f64 = 560.0;
+
+/// Where the page draws the island inside the window, told after every
+/// placement (`island-layout`), in CSS px: `cx` is the island's centre from the
+/// window's left edge; `edge` is the line it opens from, from the window's top
+/// (its top edge, or its bottom edge when `up`). `column`: near a side of the
+/// screen, the island opens as a column.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandLayout {
+    pub floating: bool,
+    pub up: bool,
+    pub column: bool,
+    pub cx: f64,
+    pub edge: f64,
+}
+
+static LAYOUT: Mutex<IslandLayout> =
+    Mutex::new(IslandLayout { floating: false, up: false, column: false, cx: PANEL_W / 2.0, edge: 0.0 });
+static DRAGGING: AtomicBool = AtomicBool::new(false);
+
+pub fn layout() -> IslandLayout {
+    *LAYOUT.lock().unwrap()
+}
+
+/// A rectangle in physical pixels of the virtual desktop.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Area {
+    fn contains(&self, (x, y): (f64, f64)) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+
+    fn of_monitor(m: &Monitor) -> Self {
+        let (p, s) = (m.position(), m.size());
+        Self { x: p.x as f64, y: p.y as f64, w: s.width as f64, h: s.height as f64 }
+    }
+
+    /// The display without its taskbar, or the whole display if the system
+    /// reports nonsense.
+    fn work_of(m: &Monitor) -> Self {
+        let wa = m.work_area();
+        let work = Self {
+            x: wa.position.x as f64,
+            y: wa.position.y as f64,
+            w: wa.size.width as f64,
+            h: wa.size.height as f64,
+        };
+        if work.w > 0.0 && work.h > 0.0 { work } else { Self::of_monitor(m) }
+    }
+}
+
+/// The island is a floating pill (and can be one here).
+pub fn floating_on(s: &crate::settings::Settings) -> bool {
+    cfg!(windows) && s.island_style == "floating"
+}
+
+/// The compact pill’s logical size at `x`: lying, or standing near a side of the screen.
+pub fn pill_for(x: f64, work: Area) -> (f64, f64) {
+    if opens_as_column(x, work) { (V_PILL_W, V_PILL_H) } else { (PILL_W, PILL_H) }
+}
+
+/// Keeps the spot where the whole compact pill shows inside the work area.
+pub fn clamp_spot((x, y): (f64, f64), work: Area, scale: f64) -> (f64, f64) {
+    let (pw, ph) = pill_for(x, work);
+    let hw = pw / 2.0 * scale;
+    let hh = ph / 2.0 * scale;
+    let fit = |v: f64, start: f64, len: f64, half: f64| {
+        if len > 2.0 * half { v.clamp(start + half, start + len - half) } else { start + len / 2.0 }
+    };
+    (fit(x, work.x, work.w, hw), fit(y, work.y, work.h, hh))
+}
+
+/// Below the middle of its display the island opens upwards.
+pub fn opens_up(y: f64, work: Area) -> bool {
+    y > work.y + work.h / 2.0
+}
+
+/// In the left or right third of its display the pill opens as a column.
+pub fn opens_as_column(x: f64, work: Area) -> bool {
+    x < work.x + work.w / 3.0 || x > work.x + work.w * 2.0 / 3.0
+}
+
+/// The open panel's logical size for a pill at `spot`.
+pub fn panel_size(spot: (f64, f64), work: Area, scale: f64) -> (f64, f64) {
+    let spot = clamp_spot(spot, work, scale);
+    if opens_as_column(spot.0, work) { (PANEL_W, COLUMN_H) } else { (PANEL_W, PANEL_H) }
+}
+
+/// Window origin (physical) for a window of `size` (physical) whose island is
+/// the pill at `spot`, and where the page draws the island in it. The folded
+/// window is the pill itself; the full panel stays on the display, the island
+/// moving inside it rather than the pill jumping.
+pub fn floating_place(
+    spot: (f64, f64),
+    work: Area,
+    screen: Area,
+    scale: f64,
+    size: (f64, f64),
+    collapsed: bool,
+) -> ((i32, i32), IslandLayout) {
+    let spot = clamp_spot(spot, work, scale);
+    let up = opens_up(spot.1, work);
+    let column = opens_as_column(spot.0, work);
+    let half = pill_for(spot.0, work).1 / 2.0 * scale;
+    let edge_y = if up { spot.1 + half } else { spot.1 - half };
+    let mut y = if up { edge_y - size.1 } else { edge_y };
+    let mut x = spot.0 - size.0 / 2.0;
+    if !collapsed {
+        x = x.clamp(screen.x, (screen.x + screen.w - size.0).max(screen.x));
+        y = y.clamp(screen.y, (screen.y + screen.h - size.1).max(screen.y));
+    }
+    let cx = (spot.0 - x) / scale;
+    let edge = (edge_y - y) / scale;
+    ((x.round() as i32, y.round() as i32), IslandLayout { floating: true, up, column, cx, edge })
+}
+
+/// The spot of an island dropped with its edges at `top` and `bottom` and its
+/// centre at `cx` (physical): the edge it opens from stays where it was let go.
+pub fn spot_from_drop(top: f64, bottom: f64, cx: f64, work: Area, scale: f64) -> (f64, f64) {
+    let half = pill_for(cx, work).1 / 2.0 * scale;
+    let y = if opens_up((top + bottom) / 2.0, work) { bottom - half } else { top + half };
+    clamp_spot((cx, y), work, scale)
+}
+
+/// Room between the pill and the edge of the work area at a grid point.
+const GRID_MARGIN: f64 = 12.0;
+
+/// The spot of one of the nine grid points (Settings → General → Position):
+/// `cell` 0–8 reads left to right, top to bottom.
+pub fn grid_spot(cell: u8, work: Area, scale: f64) -> (f64, f64) {
+    let (col, row) = ((cell % 3) as f64, (cell / 3).min(2) as f64);
+    // The side columns hold the standing pill, the middle one the lying pill.
+    let (pw, ph) = if col == 1.0 { (PILL_W, PILL_H) } else { (V_PILL_W, V_PILL_H) };
+    let hw = (pw / 2.0 + GRID_MARGIN) * scale;
+    let hh = (ph / 2.0 + GRID_MARGIN) * scale;
+    let at = |start: f64, len: f64, half: f64, i: f64| match i as u8 {
+        0 => start + half,
+        1 => start + len / 2.0,
+        _ => start + len - half,
+    };
+    clamp_spot((at(work.x, work.w, hw, col), at(work.y, work.h, hh, row)), work, scale)
+}
+
+/// The grid point the spot sits on, if it sits on one (a pill dragged
+/// elsewhere sits on none).
+pub fn grid_cell(spot: (f64, f64), work: Area, scale: f64) -> Option<u8> {
+    let spot = clamp_spot(spot, work, scale);
+    (0..9).find(|&c| {
+        let p = grid_spot(c, work, scale);
+        (p.0 - spot.0).abs() <= 2.0 && (p.1 - spot.1).abs() <= 2.0
+    })
+}
+
+/// The display a saved spot is on, or the island's display with its first
+/// spot (top centre) when there is no spot or its display is gone.
+fn floating_display(app: &AppHandle, pref: &str, spot: Option<(f64, f64)>) -> Option<(Monitor, (f64, f64))> {
+    if let Some(spot) = spot {
+        let monitors = app.available_monitors().ok()?;
+        if let Some(m) = monitors.into_iter().find(|m| Area::of_monitor(m).contains(spot)) {
+            return Some((m, spot));
+        }
+    }
+    let m = target_monitor(app, pref)?;
+    let work = Area::work_of(&m);
+    let first = (work.x + work.w / 2.0, work.y + (PILL_H / 2.0 + FIRST_SPOT_GAP) * m.scale_factor());
+    Some((m, first))
+}
+
+/// Tells the page where to draw the island, when that changed.
+fn set_layout(win: &WebviewWindow, next: IslandLayout) {
+    let changed = {
+        let mut current = LAYOUT.lock().unwrap();
+        let changed = *current != next;
+        *current = next;
+        changed
+    };
+    if changed {
+        let _ = win.emit("island-layout", next);
+    }
+}
+
+/// Puts the window where `pos` says at `pw`×`ph`, on display `m`.
+fn place_window(win: &WebviewWindow, m: &Monitor, (x, y): (i32, i32), pw: u32, ph: u32) {
+    // GTK never sizes a non-resizable window below its natural size (200 px
+    // here), so on Linux the 6 px wake strip would stay a 200 px block. tao
+    // re-applies the config's `resizable: false` after the first configure, so
+    // this is asked every time, just before the resize. Undecorated, the window
+    // still offers the user nothing to resize it by. (Found by @YossiYad, #44.)
+    #[cfg(target_os = "linux")]
+    let _ = win.set_resizable(true);
+    let _ = win.set_size(PhysicalSize::new(pw, ph));
+    let _ = win.set_position(PhysicalPosition::new(x, y));
+    let (lx, ly) = logical_origin(m);
+    platform::pin_to_monitor(win, lx, ly);
+    // Moving across displays can rescale the window: re-assert the physical size.
+    let _ = win.set_size(PhysicalSize::new(pw, ph));
+    let _ = win.set_always_on_top(true);
+
+    // On Windows, moving across displays or waking from the strip can clamp or lag
+    // the resize. If the physical inner size differs from what was requested, retry once.
+    if let Ok(got) = win.inner_size() {
+        if got.width != pw || got.height != ph {
+            let ms = m.size();
+            crate::log::line(format!(
+                "window size mismatch: wanted {pw}x{ph}, got {}x{} (scale {}, monitor {}x{})",
+                got.width,
+                got.height,
+                m.scale_factor(),
+                ms.width,
+                ms.height
+            ));
+            let _ = win.set_size(PhysicalSize::new(pw, ph));
+            let _ = win.set_position(PhysicalPosition::new(x, y));
+        }
+    }
+}
+
+/// The page saw the floating pill being dragged: the window follows the
+/// pointer until the button goes up, then the spot is saved. False when the
+/// island isn't floating or a drag is already running.
+pub fn begin_drag(app: &AppHandle) -> bool {
+    if !platform::CURSOR_POLL {
+        return false;
+    }
+    let Some(shared) = app.try_state::<crate::Shared>() else { return false };
+    if !floating_on(&shared.settings.lock().unwrap()) {
+        return false;
+    }
+    let Some(win) = window(app) else { return false };
+    let (Ok(origin), Some(cursor)) = (win.outer_position(), cursor_physical()) else { return false };
+    if DRAGGING.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    let grab = (cursor.0 - origin.x as f64, cursor.1 - origin.y as f64);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut last = None;
+        while left_button_down() {
+            if let Some((cx, cy)) = cursor_physical() {
+                let pos = ((cx - grab.0).round() as i32, (cy - grab.1).round() as i32);
+                if last != Some(pos) {
+                    let _ = win.set_position(PhysicalPosition::new(pos.0, pos.1));
+                    last = Some(pos);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(DRAG_TICK_MS));
+        }
+        end_drag(&app, &win);
+        DRAGGING.store(false, Ordering::SeqCst);
+        let _ = app.emit_to(WINDOW_LABEL, "island-moved", ());
+    });
+    true
+}
+
+/// The button went up: the island's new spot, saved, and the window placed
+/// for it (back on the display if it was dropped half off it).
+fn end_drag(app: &AppHandle, win: &WebviewWindow) {
+    let shared = app.state::<crate::Shared>();
+    let (Ok(origin), Ok(scale)) = (win.outer_position(), win.scale_factor()) else { return };
+    let r = *shared.gate.rect.lock().unwrap();
+    let (ox, oy) = (origin.x as f64, origin.y as f64);
+    let (left, top, w, h) = if r.w > 0.0 {
+        (ox + r.x * scale, oy + r.y * scale, r.w * scale, r.h * scale)
+    } else {
+        let cx = ox + layout().cx * scale;
+        (cx - PILL_W / 2.0 * scale, oy, PILL_W * scale, PILL_H * scale)
+    };
+    let centre = (left + w / 2.0, top + h / 2.0);
+    let monitors = app.available_monitors().unwrap_or_default();
+    let Some(m) = monitors
+        .iter()
+        .find(|m| Area::of_monitor(m).contains(centre))
+        .or_else(|| monitors.first())
+    else {
+        return;
+    };
+    let spot = spot_from_drop(top, top + h, centre.0, Area::work_of(m), m.scale_factor());
+    set_spot(app, spot);
+}
+
+/// Settings → General → Position: the pill to one of the nine grid points of
+/// the display it is on. False when the island isn't floating.
+pub fn snap_to_cell(app: &AppHandle, cell: u8) -> bool {
+    let Some(shared) = app.try_state::<crate::Shared>() else { return false };
+    let (pref, spot) = {
+        let s = shared.settings.lock().unwrap();
+        if !floating_on(&s) || cell > 8 {
+            return false;
+        }
+        (s.screen.clone(), s.island_spot.map(|p| (p.x, p.y)))
+    };
+    let Some((m, _)) = floating_display(app, &pref, spot) else { return false };
+    set_spot(app, grid_spot(cell, Area::work_of(&m), m.scale_factor()));
+    true
+}
+
+/// The grid point the floating pill sits on, for Settings → General → Position.
+pub fn current_cell(app: &AppHandle) -> Option<u8> {
+    let shared = app.try_state::<crate::Shared>()?;
+    let (pref, spot) = {
+        let s = shared.settings.lock().unwrap();
+        (s.screen.clone(), s.island_spot.map(|p| (p.x, p.y)))
+    };
+    let (m, spot) = floating_display(app, &pref, spot)?;
+    grid_cell(spot, Area::work_of(&m), m.scale_factor())
+}
+
+/// Saves the floating pill's new spot and places the window for it.
+fn set_spot(app: &AppHandle, spot: (f64, f64)) {
+    let shared = app.state::<crate::Shared>();
+    let (snapshot, pref) = {
+        let mut s = shared.settings.lock().unwrap();
+        s.island_spot = Some(crate::settings::IslandSpot { x: spot.0, y: spot.1 });
+        (s.clone(), s.screen.clone())
+    };
+    if let Err(err) = crate::settings::save(&snapshot) {
+        crate::log::line(format!("could not save settings: {err}"));
+    }
+    let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
+    let size = *shared.gate.collapsed_size.lock().unwrap();
+    apply_geometry(app, &pref, collapsed.then_some(size));
+    refresh_click_through(app, &shared.gate);
+}
+
+/// The island's top centre (physical) and its scale, for Mochi flying home.
+pub fn island_top_centre(app: &AppHandle) -> Option<(f64, f64, f64)> {
+    let shared = app.try_state::<crate::Shared>()?;
+    let win = window(app)?;
+    let origin = win.outer_position().ok()?;
+    let scale = win.scale_factor().ok()?;
+    let r = *shared.gate.rect.lock().unwrap();
+    if r.w <= 0.0 {
+        return None;
+    }
+    Some((origin.x as f64 + (r.x + r.w / 2.0) * scale, origin.y as f64 + r.y * scale, scale))
+}
+
 pub fn apply_geometry(app: &AppHandle, pref: &str, collapsed: Option<(f64, f64)>) {
     let Some(win) = window(app) else { return };
+
+    let floating = app.try_state::<crate::Shared>().and_then(|shared| {
+        let s = shared.settings.lock().unwrap();
+        floating_on(&s).then(|| s.island_spot.map(|p| (p.x, p.y)))
+    });
+    if let Some(spot) = floating {
+        let Some((m, spot)) = floating_display(app, pref, spot) else { return };
+        let scale = m.scale_factor();
+        let (lw, lh) = collapsed
+            .map(clamp_collapsed)
+            .unwrap_or_else(|| panel_size(spot, Area::work_of(&m), scale));
+        let pw = (lw * scale).round().max(1.0) as u32;
+        let ph = (lh * scale).round().max(1.0) as u32;
+        let (pos, next) = floating_place(
+            spot,
+            Area::work_of(&m),
+            Area::of_monitor(&m),
+            scale,
+            (pw as f64, ph as f64),
+            collapsed.is_some(),
+        );
+        place_window(&win, &m, pos, pw, ph);
+        set_layout(&win, next);
+        return;
+    }
+
     let Some(m) = target_monitor(app, pref) else { return };
 
     let scale = m.scale_factor();
@@ -439,33 +966,8 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, collapsed: Option<(f64, f64)>
     let x = mp.x + (ms.width as i32 - pw as i32) / 2;
     let y = mp.y + top_inset(&m);
 
-    // GTK never sizes a non-resizable window below its natural size (200 px
-    // here), so on Linux the 6 px wake strip would stay a 200 px block. tao
-    // re-applies the config's `resizable: false` after the first configure, so
-    // this is asked every time, just before the resize. Undecorated, the window
-    // still offers the user nothing to resize it by. (Found by @YossiYad, #44.)
-    #[cfg(target_os = "linux")]
-    let _ = win.set_resizable(true);
-    let _ = win.set_size(PhysicalSize::new(pw, ph));
-    let _ = win.set_position(PhysicalPosition::new(x, y));
-    let (lx, ly) = logical_origin(&m);
-    platform::pin_to_monitor(&win, lx, ly);
-    // Moving across displays can rescale the window: re-assert the physical size.
-    let _ = win.set_size(PhysicalSize::new(pw, ph));
-    let _ = win.set_always_on_top(true);
-
-    // On Windows, moving across displays or waking from the strip can clamp or lag
-    // the resize. If the physical inner size differs from what was requested, retry once.
-    if let Ok(got) = win.inner_size() {
-        if got.width != pw || got.height != ph {
-            crate::log::line(format!(
-                "window size mismatch: wanted {pw}x{ph}, got {}x{} (scale {scale}, monitor {}x{})",
-                got.width, got.height, ms.width, ms.height
-            ));
-            let _ = win.set_size(PhysicalSize::new(pw, ph));
-            let _ = win.set_position(PhysicalPosition::new(x, y));
-        }
-    }
+    place_window(&win, &m, (x, y), pw, ph);
+    set_layout(&win, IslandLayout { floating: false, up: false, column: false, cx: lw / 2.0, edge: 0.0 });
 }
 
 /// A closed island never grows past the panel, and never shrinks below one

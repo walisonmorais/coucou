@@ -2,9 +2,15 @@
 // Mirrors IslandRootView.swift + IslandWindowController.swift.
 
 import { Tracked, Spring, clamp } from "../core/anim";
-import { Bridge, IS_TAURI, onDragDrop } from "../core/bridge";
+import { Bridge, IS_TAURI, onDragDrop, onEvent } from "../core/bridge";
 import {
-  CLOSED_BOT_D, CLOSED_H, closedContent, closedIsland, closedWidth, type ClosedContent,
+  TOP_LAYOUT, V_PILL_H, V_PILL_W, canStartMove, columnBot, columnSize, floatingClosed, hasColumnLayout,
+  islandBox, islandCorners, islandMove, pillRadius, standingBot, standingPill,
+  STANDING_CLOCK_H, STANDING_CLOSED_W, closedTextLength, standingClosedText, standingMiddle,
+  type IslandLayout,
+} from "./floating";
+import {
+  CLOSED_BOT_D, CLOSED_H, closedContent, closedWidth, type ClosedContent,
 } from "../core/closed";
 import {
   EXPANDED_CORNER, EXPANDED_W, NOTCH_W, PANEL_H, PANEL_W,
@@ -119,6 +125,18 @@ export class Island {
   private holdingOpen = false;
   /** Last shape handed to Rust for the click-through test. */
   private pushedRect = { x: -1, y: -1, w: -1, h: -1 };
+
+  /** Where Rust put the island in its window: the top edge, or a floating pill. */
+  private layout: IslandLayout = TOP_LAYOUT;
+  /** A press on the floating pill: moving past DRAG_THRESHOLD moves the island. */
+  private islandPress: { x: number; y: number } | null = null;
+  /** Rust is carrying the window (between islandDragBegin and `island-moved`). */
+  private movingIsland = false;
+  /** Move the island (tray): the next press anywhere on the pill moves it. */
+  private moveArmed = false;
+  /** The compact Claude plan gauge shows (the standing pill makes room for it). */
+  private planShown = false;
+  private moveArmTimer: number | null = null;
 
   // Bot hover → love (IslandWindowController.botHoverIn)
   private botHovering = false;
@@ -758,21 +776,116 @@ export class Island {
 
   // ── Geometry ────────────────────────────────────────────────────────────────
 
+  /** The island is a floating pill (Settings → General → Island style). */
+  private get floating(): boolean {
+    return this.layout.floating;
+  }
+
+  /** What the closed island shows; floating, it never hides (nothing would wake it). */
+  private get closedStyle() {
+    return floatingClosed(State.settings.closedIsland, this.floating);
+  }
+
   /** The closed island stays on screen (anything but "hidden"). */
   private get closedShows(): boolean {
-    return closedIsland(State.settings.closedIsland) !== "hidden";
+    return this.closedStyle !== "hidden";
+  }
+
+  /**
+   * Near a side of the screen, the open island is a column — for the views
+   * that have one (see island/floating.ts). The file drop draws its own
+   * sequence, 640 px wide: it stays a row.
+   */
+  private get inColumn(): boolean {
+    return (
+      !!this.layout.column && State.mode === "expanded" && hasColumnLayout(State.view) && !this.uploadActive
+    );
+  }
+
+  /** Near a side of the screen the closed and compact pill stands up. */
+  private get standing(): boolean {
+    return standingPill(this.layout, State.mode);
+  }
+
+  /** The closed pill's size: lying along the top, or standing on its end at a side. */
+  private closedSize(): { w: number; h: number } {
+    return this.standing ? { w: STANDING_CLOSED_W, h: this.closedW } : { w: this.closedW, h: CLOSED_H };
   }
 
   private targetSize(): { w: number; h: number; r: number } {
     if (State.mode === "hidden" && this.closedShows) {
-      return { w: this.closedW, h: CLOSED_H, r: 10 };
+      const { w, h } = this.closedSize();
+      return { w, h, r: pillRadius(this.floating, h, 10, w) };
+    }
+    if (State.mode === "compact" && this.standing) {
+      return { w: V_PILL_W, h: V_PILL_H, r: V_PILL_W / 2 };
+    }
+    const picker = State.view === "question" && !!State.pendingApproval?.questions;
+    if (this.inColumn) {
+      const { w, h } = columnSize(State.view, State.chatHistory.length, picker);
+      return { w, h, r: EXPANDED_CORNER };
     }
     let { w, h } = islandSize(State.mode, State.view, State.chatHistory.length);
-    if (State.mode === "expanded" && State.view === "question" && State.pendingApproval?.questions) {
+    if (State.mode === "expanded" && picker) {
       h = QUESTION_PICKER_H;
     }
-    const r = State.mode === "expanded" ? EXPANDED_CORNER : ROUNDED_CORNER;
+    const r = State.mode === "expanded" ? EXPANDED_CORNER : pillRadius(this.floating, h, ROUNDED_CORNER);
     return { w, h, r };
+  }
+
+  /** Rust placed the window again (`island-layout`): redraw the island where it says. */
+  setLayout(next: IslandLayout) {
+    const was = this.layout;
+    this.layout = next;
+    if (!!was.column !== !!next.column) {
+      // The pill lies down or stands up, the open island turns row or column.
+      // Its line turns first (applyGeometry), so it is measured the new way.
+      this.applyGeometry();
+      this.closedKey = "";
+      this.animateGeometry(false);
+      this.updateClock();
+      if (this.collapsed) this.sendCollapsedSize();
+    }
+    if (was.floating !== next.floating) {
+      // The pill's round ends, and a closed island that may no longer hide.
+      this.animateGeometry(false);
+      this.updateClosed();
+      if (this.collapsed) this.sendCollapsedSize();
+    }
+    this.applyGeometry();
+    this.ensureRunning();
+  }
+
+  /** Move the island (tray): the next press on the pill moves it, for a while. */
+  armMove() {
+    if (!this.floating) return;
+    this.setMoveArmed(true);
+    this.reveal();
+  }
+
+  private setMoveArmed(on: boolean) {
+    if (this.moveArmTimer != null) window.clearTimeout(this.moveArmTimer);
+    this.moveArmTimer = on ? window.setTimeout(() => this.setMoveArmed(false), 15_000) : null;
+    this.moveArmed = on;
+    this.islandEl.classList.toggle("move-armed", on);
+  }
+
+  /** The press on the pill became a drag: Rust carries the window from here. */
+  private startIslandMove() {
+    this.movingIsland = true;
+    this.setMoveArmed(false);
+    this.cancelBotHover();
+    this.fsm.cancelTimers();
+    void Bridge.islandDragBegin().then((ok) => {
+      if (!ok) this.movingIsland = false;
+    });
+  }
+
+  /** Rust let go of the window (`island-moved`). */
+  private islandMoved() {
+    this.movingIsland = false;
+    State.lastActivity = performance.now();
+    if (!this.wasInIsland && this.fsm.state === "home") this.fsm.mouseLeft();
   }
 
   private animateGeometry(shrinking: boolean) {
@@ -793,22 +906,34 @@ export class Island {
     const w = this.width.value;
     const hh = this.height.value;
     const r = this.radius.value;
+    const rect = this.islandRect();
     this.islandEl.style.width = `${w}px`;
     this.islandEl.style.height = `${hh}px`;
-    this.islandEl.style.borderRadius = `0 0 ${r}px ${r}px`;
-    this.islandEl.style.transform = `translateX(-50%)`;
+    this.islandEl.style.borderRadius = islandCorners(this.floating, r);
+    const column = this.inColumn;
+    if (this.islandEl.classList.contains("column") !== column) this.islandEl.classList.toggle("column", column);
+    const standing = this.standing;
+    if (this.islandEl.classList.contains("vertical") !== standing) this.islandEl.classList.toggle("vertical", standing);
+    this.islandEl.style.left = `${rect.x}px`;
+    this.islandEl.style.top = `${rect.y}px`;
+    this.islandEl.style.transform = "none";
     // These follow the island as it resizes, so they belong here rather than in
-    // the state-driven DOM sync.
-    this.miniGrid.style.left = `${w - 40 - 14.5}px`;
-    this.miniGrid.style.top = `${hh / 2 - 14.5}px`;
-    this.clockEl.style.height = `${hh}px`;
+    // the state-driven DOM sync. Standing, the agents' grid sits at the bottom.
+    this.miniGrid.style.left = standing ? `${w / 2 - 14.5}px` : `${w - 40 - 14.5}px`;
+    this.miniGrid.style.top = standing ? `${hh - 38}px` : `${hh / 2 - 14.5}px`;
+    this.clockEl.style.height = standing ? `${STANDING_CLOCK_H}px` : `${hh}px`;
+    // Standing, the date, the time and the plan sit centred between Mochi and the grid.
+    const middle = standingMiddle(hh, State.settings.showClock, this.planShown);
+    this.clockEl.style.top = standing ? `${middle.clock}px` : "";
+    this.compactPlan.style.top = standing ? `${middle.plan}px` : "";
     this.greetingCanvas.style.left = `${(w - EXPANDED_W) / 2}px`;
     this.uploadCanvas.el.style.left = `${(w - EXPANDED_W) / 2}px`;
 
-    const viewportW = window.innerWidth > 0 ? window.innerWidth : PANEL_W;
-    const rect = { x: (viewportW - w) / 2, y: 0, w, h: hh };
     const p = this.pushedRect;
-    if (Math.abs(p.x - rect.x) > 0.5 || Math.abs(p.w - rect.w) > 0.5 || Math.abs(p.h - rect.h) > 0.5) {
+    if (
+      Math.abs(p.x - rect.x) > 0.5 || Math.abs(p.y - rect.y) > 0.5 ||
+      Math.abs(p.w - rect.w) > 0.5 || Math.abs(p.h - rect.h) > 0.5
+    ) {
       this.pushedRect = rect;
       void Bridge.setIslandRect(rect.x, rect.y, rect.w, rect.h);
     }
@@ -816,10 +941,11 @@ export class Island {
 
   /** Island rect in window coordinates (origin top-left of the 720×320 window). */
   private islandRect(): { x: number; y: number; w: number; h: number } {
-    const w = this.width.value;
-    const hh = this.height.value;
-    const viewportW = window.innerWidth > 0 ? window.innerWidth : PANEL_W;
-    return { x: (viewportW - w) / 2, y: 0, w, h: hh };
+    const viewport = {
+      w: window.innerWidth > 0 ? window.innerWidth : PANEL_W,
+      h: window.innerHeight > 0 ? window.innerHeight : PANEL_H,
+    };
+    return islandBox(this.layout, viewport, this.width.value, this.height.value);
   }
 
   // ── Window collapse (hidden → tiny wake strip, zero polling) ────────────────
@@ -855,7 +981,7 @@ export class Island {
   private scheduleClosedLife() {
     if (this.closedLife != null) window.clearTimeout(this.closedLife);
     this.closedLife = null;
-    if (State.mode !== "hidden" || closedIsland(State.settings.closedIsland) !== "mochi") {
+    if (State.mode !== "hidden" || this.closedStyle !== "mochi") {
       this.closedLook = { x: 0, y: 0 };
       return;
     }
@@ -882,7 +1008,7 @@ export class Island {
 
   /** Tells Rust the folded window's size: the closed island's, or none (the strip). */
   private sendCollapsedSize(force = false) {
-    const size = this.closedShows ? { w: this.closedW, h: CLOSED_H } : { w: 0, h: 0 };
+    const size = this.closedShows ? this.closedSize() : { w: 0, h: 0 };
     if (!force && size.w === this.collapsedTo.w && size.h === this.collapsedTo.h) return;
     this.collapsedTo = size;
     if (size.w > 0) void Bridge.setCollapsed(true, size.w, size.h);
@@ -895,7 +1021,7 @@ export class Island {
    * resizes the window to it.
    */
   private updateClosed() {
-    const style = closedIsland(State.settings.closedIsland);
+    const style = this.closedStyle;
     const track = Spotify.state.track;
     const content: ClosedContent | null = State.mode === "hidden" || this.collapsed
       ? closedContent(style, {
@@ -905,18 +1031,24 @@ export class Island {
         music: State.spotifyPlaying && track ? { title: track.title, artist: track.artist } : null,
       })
       : null;
-    const key = content ? `${style}|${content.text}|${content.dot ?? ""}|${content.note}` : style;
+    const standing = this.standing;
+    const key = content ? `${style}|${content.text}|${content.dot ?? ""}|${content.note}|${standing}` : style;
     const shown = State.mode === "hidden" && this.closedShows;
     this.closedEl.classList.toggle("on", shown && content != null);
     if (key === this.closedKey) return;
     this.closedKey = key;
-    this.closedText.textContent = content?.text ?? "";
+    // Standing at a side: short upright lines, one under another.
+    this.closedText.textContent = content
+      ? standing ? standingClosedText(style, content, new Date(), language()) : content.text
+      : "";
+    this.closedEl.classList.toggle("upright", standing && content?.note === true);
     this.closedEl.classList.toggle("note", content?.note === true);
     this.closedDot.style.display = content?.dot ? "" : "none";
     if (content?.dot) this.closedDot.style.background = content.dot;
-    // Measured as drawn: the font and the language decide the width.
+    // Measured as drawn: the font and the language decide the width (the
+    // length, standing at a side, where the line runs down).
     const extras = (content?.dot ? 12 : 0) + (content?.note ? 16 : 0);
-    const w = closedWidth(content ? this.closedText.scrollWidth : 0, extras);
+    const w = closedWidth(content ? closedTextLength(this.standing, this.closedText) : 0, extras);
     if (w !== this.closedW) {
       this.closedW = w;
       if (State.mode === "hidden") {
@@ -955,6 +1087,19 @@ export class Island {
         this.toggleWardrobe();
         return;
       }
+      // The floating pill may be moved: a press that moves drags it, one that
+      // doesn't is the usual click, decided when the button goes up.
+      if (
+        e.button === 0 && this.floating && State.mode !== "expanded" && !this.movingIsland &&
+        canStartMove(
+          islandMove(State.settings.islandMove), e.ctrlKey, this.moveArmed,
+          this.isBotHit(e.clientX, e.clientY),
+        )
+      ) {
+        this.botPress = null;
+        this.islandPress = { x: e.clientX, y: e.clientY };
+        return;
+      }
       if (State.mode !== "expanded") {
         this.fsm.click();
         return;
@@ -964,6 +1109,14 @@ export class Island {
         this.engine.slap();
       }
     });
+
+    if (IS_TAURI) {
+      void Bridge.islandLayout().then((l) => {
+        if (l) this.setLayout(l);
+      });
+      void onEvent<IslandLayout>("island-layout", (l) => this.setLayout(l));
+      void onEvent<null>("island-moved", () => this.islandMoved());
+    }
 
     // No browser menu over Mochi: his right-click is the wardrobe. Everywhere
     // else (the chat field) the webview keeps its own menu.
@@ -975,6 +1128,16 @@ export class Island {
     window.addEventListener("mousemove", (e) => {
       if (this.desktop.carrying) {
         this.desktop.carry(e.clientX, e.clientY);
+        return;
+      }
+      const pill = this.islandPress;
+      if (pill) {
+        if (!(e.buttons & 1)) {
+          this.islandPress = null;
+        } else if (Math.hypot(e.clientX - pill.x, e.clientY - pill.y) > DRAG_THRESHOLD) {
+          this.islandPress = null;
+          this.startIslandMove();
+        }
         return;
       }
       const press = this.botPress;
@@ -991,6 +1154,12 @@ export class Island {
     });
     window.addEventListener("mouseup", (e) => {
       this.botPress = null;
+      // A press on the pill that never moved: the click it was.
+      if (this.islandPress) {
+        this.islandPress = null;
+        this.setMoveArmed(false);
+        if (State.mode !== "expanded") this.fsm.click();
+      }
       if (this.desktop.carrying) this.desktop.carryEnd(e.clientX, e.clientY);
     });
 
@@ -1217,7 +1386,7 @@ export class Island {
     const botMoving = !this.botCx.settled || !this.botCy.settled || !this.botSize.settled;
     // Closed, only the folding — and Mochi reaching his place in the closed island.
     const busy = State.mode === "hidden"
-      ? settling || (closedIsland(State.settings.closedIsland) === "mochi" &&
+      ? settling || (this.closedStyle === "mochi" &&
         (botMoving || nowMs < this.closedAwakeUntil))
       : settling ||
         !this.botCx.settled || !this.botCy.settled || !this.botSize.settled ||
@@ -1233,8 +1402,12 @@ export class Island {
 
   private updateBotTargets() {
     let p = botPosition(State.mode, State.view, this.height.value, State.uploadProgress);
+    // A column: Mochi centred at the top of the card.
+    if (this.inColumn) p = { ...columnBot(this.width.value), opacity: 1 };
+    // The standing compact pill: Mochi at its top.
+    if (State.mode === "compact" && this.standing) p = { ...standingBot(this.width.value), opacity: 1 };
     // The closed island with Mochi in it, as on a Mac without a notch.
-    if (State.mode === "hidden" && closedIsland(State.settings.closedIsland) === "mochi") {
+    if (State.mode === "hidden" && this.closedStyle === "mochi") {
       p = { cx: this.width.value / 2, cy: this.height.value / 2, diameter: CLOSED_BOT_D, opacity: 1 };
     }
     this.botCx.target = p.cx;
@@ -1353,7 +1526,7 @@ export class Island {
 
   private lookY(): number {
     if (State.mode === "hidden") return this.closedLook.y;
-    return -Math.tanh((State.mouse.y - this.botCy.value) / 200);
+    return -Math.tanh((State.mouse.y - (this.islandRect().y + this.botCy.value)) / 200);
   }
 
   private updateCountdown(nowMs: number) {
@@ -1429,6 +1602,7 @@ export class Island {
 
     // Compact Claude plan indicator
     const showPlan = claudeCompactPillVisible();
+    this.planShown = showPlan;
     this.compactPlan.style.opacity = showPlan ? "1" : "0";
     this.compactPlan.style.pointerEvents = showPlan ? "auto" : "none";
     if (showPlan) {
@@ -1455,7 +1629,15 @@ export class Island {
     const now = new Date();
     const date = now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
     const time = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const text = `${date}  ${time}`;
+    // Standing, the pill is too narrow for one line: the weekday, the date in
+    // figures (in the locale's order) and the time, one under the other.
+    const text = this.standing
+      ? [
+          now.toLocaleDateString([], { weekday: "short" }),
+          now.toLocaleDateString([], { day: "2-digit", month: "2-digit" }),
+          time,
+        ].join("\n")
+      : `${date}  ${time}`;
     if (this.clockEl.textContent !== text) this.clockEl.textContent = text;
   }
 

@@ -96,12 +96,14 @@ fn boot(app: AppHandle, shared: State<Shared>) -> BootInfo {
 fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
     let (settings, screen_changed, autostart_changed, shortcuts_changed) = {
         let mut current = shared.settings.lock().unwrap();
-        let screen_changed = current.screen != settings.screen;
+        let screen_changed = current.screen != settings.screen || current.island_style != settings.island_style;
         let autostart_changed = current.autostart != settings.autostart;
         let shortcuts_changed = current.shortcuts != settings.shortcuts;
         // Where Mochi sits on the desktop is desktop.rs's to say, not a webview's.
         let mut settings = settings.clone();
         settings.desktop_mochi = current.desktop_mochi.clone();
+        // Same for where the floating island was dropped (island.rs).
+        settings.island_spot = current.island_spot;
         // Same for the phone link: only its own commands turn it on or off.
         settings.phone_link = current.phone_link;
         settings.phone_chat = current.phone_chat;
@@ -138,6 +140,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
     if shortcuts_changed {
         shortcuts::apply(&app, &settings.shortcuts);
     }
+    tray::set_move_enabled(&app, island::floating_on(&settings));
     if i18n::set_picked(&settings.language) {
         language_changed(&app);
     }
@@ -192,6 +195,32 @@ fn set_island_rect(app: AppHandle, shared: State<Shared>, x: f64, y: f64, width:
     if !platform::CURSOR_POLL {
         island::refresh_click_through(&app, &shared.gate);
     }
+}
+
+/// Where the page draws the island in its window (also sent as `island-layout`).
+#[tauri::command]
+fn island_layout() -> island::IslandLayout {
+    island::layout()
+}
+
+/// The floating pill is being dragged: Rust carries the window until the
+/// button goes up (`island-moved`). False when it can't be moved.
+#[tauri::command]
+fn island_drag_begin(app: AppHandle) -> bool {
+    island::begin_drag(&app)
+}
+
+/// Settings → General → Position: the floating pill to grid point `cell` (0–8,
+/// left to right, top to bottom). False when the island isn't floating.
+#[tauri::command]
+fn island_snap(app: AppHandle, cell: u8) -> bool {
+    island::snap_to_cell(&app, cell)
+}
+
+/// The grid point the floating pill sits on, or none when it was dragged elsewhere.
+#[tauri::command]
+fn island_grid_cell(app: AppHandle) -> Option<u8> {
+    island::current_cell(&app)
 }
 
 #[tauri::command]
@@ -902,6 +931,10 @@ pub fn run() {
             set_system_languages,
             set_collapsed,
             set_island_rect,
+            island_layout,
+            island_drag_begin,
+            island_snap,
+            island_grid_cell,
             focus_window,
             reposition,
             fit_zoom,
@@ -1066,6 +1099,7 @@ pub fn run() {
             let handle = app.handle().clone();
             app.manage(phone_link::PhoneLink::new(handle.clone()));
             tray::build(&handle)?;
+            tray::set_move_enabled(&handle, island::floating_on(&loaded));
             // Before the island: see create_settings_window.
             create_settings_window(&handle);
             // Same rule for Mochi's desktop window and the dictation pill.

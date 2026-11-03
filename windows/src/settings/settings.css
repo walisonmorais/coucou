@@ -94,6 +94,50 @@ section > h2 {
   flex: 1 1 auto;
 }
 
+/* Settings → General → Position: nine points of the screen for the floating pill. */
+.pos-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 16px);
+  grid-template-rows: repeat(3, 10px);
+  gap: 1px 4px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--hairline);
+}
+
+.pos-cell {
+  all: unset;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 10px;
+  cursor: pointer;
+}
+
+.pos-cell::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.45);
+  transition: background 0.15s, transform 0.15s;
+}
+
+.pos-cell:hover::before {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.pos-cell.on::before {
+  background: #3b82f6;
+  transform: scale(1.5);
+}
+
+.pos-cell:focus-visible {
+  outline: 1px solid #3b82f6;
+  border-radius: 3px;
+}
+
 .dot {
   width: 8px;
   height: 8px;

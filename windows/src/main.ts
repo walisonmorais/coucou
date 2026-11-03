@@ -95,6 +95,11 @@ async function main() {
         setPaused(false);
         Updates.show();
         break;
+      // Only enabled while the island is a floating pill.
+      case "moveIsland":
+        setPaused(false);
+        island.armMove();
+        break;
       case "pause":
         setPaused(!State.paused);
         if (State.paused) island.fsm.forceHidden();

@@ -12,6 +12,7 @@ import {
 } from "../core/shortcuts";
 import { DEFAULT_SETTINGS, type Settings } from "../core/state";
 import { closedIsland } from "../core/closed";
+import { islandMove, islandStyle } from "../island/floating";
 import type { UpdateStatus } from "../core/update";
 import { SOUND_NAMES } from "../core/sound";
 import {
@@ -1076,6 +1077,74 @@ function generalSection(): HTMLElement {
     void save();
   });
 
+  // The island at the top edge, or a pill the user puts anywhere (Windows only:
+  // Wayland lets no app place its own window). See island/floating.ts.
+  const canFloat = navigator.userAgent.includes("Windows");
+  const style = h("select", {}) as HTMLSelectElement;
+  style.append(
+    h("option", { value: "top", text: t("At the top of the screen") }),
+    h("option", { value: "floating", text: t("Floating pill, anywhere") }),
+  );
+  style.value = islandStyle(settings.islandStyle);
+  const move = h("select", {}) as HTMLSelectElement;
+  move.append(
+    h("option", { value: "drag", text: t("Press and drag it") }),
+    h("option", { value: "modifier", text: t("Ctrl + drag") }),
+    h("option", { value: "menu", text: t("Only from the tray menu") }),
+  );
+  move.value = islandMove(settings.islandMove);
+  const moveRow = h("div", { class: "row" }, h("label", { text: t("Move the island") }), move);
+  const moveHint = h("div", {
+    class: "hint",
+    text: t("The pill stays where you drop it. Low on the screen it opens upwards. Dragging Mochi still puts him on the desktop; Ctrl + drag moves the pill from anywhere. From the tray: Move the island."),
+  });
+  // Position: nine points of the display, as a 3×3 grid; the pill's own one lit.
+  const cellNames = [
+    t("Top left"), t("Top center"), t("Top right"),
+    t("Middle left"), t("Center"), t("Middle right"),
+    t("Bottom left"), t("Bottom center"), t("Bottom right"),
+  ];
+  const cells = cellNames.map((name, cell) =>
+    h("button", {
+      class: "pos-cell",
+      title: name,
+      "aria-label": name,
+      onclick: () =>
+        void Bridge.islandSnap(cell).then((ok) => {
+          if (ok) showCell(cell);
+        }),
+    }),
+  );
+  const grid = h("div", { class: "pos-grid", role: "group", "aria-label": t("Position") }, ...cells);
+  const showCell = (cell: number | null) =>
+    cells.forEach((c, i) => c.classList.toggle("on", i === cell));
+  const refreshCell = () => {
+    if (style.value === "floating") void Bridge.islandGridCell().then((c) => showCell(c ?? null));
+  };
+  // The pill may have been dragged while this window was elsewhere.
+  window.addEventListener("focus", refreshCell);
+  const posRow = h("div", { class: "row" }, h("label", { text: t("Position") }), grid);
+  const posHint = h("div", { class: "hint", text: t("Pick the pill's spot on the screen, on a grid") });
+
+  const showMove = () => {
+    const on = style.value === "floating";
+    for (const el of [moveRow, moveHint, posRow, posHint]) el.style.display = on ? "" : "none";
+    refreshCell();
+  };
+  showMove();
+  style.addEventListener("change", () => {
+    settings.islandStyle = style.value;
+    showMove();
+    void save();
+  });
+  move.addEventListener("change", () => {
+    settings.islandMove = move.value;
+    void save();
+  });
+  const styleRows = canFloat
+    ? [h("div", { class: "row" }, h("label", { text: t("Island style") }), style), posRow, posHint, moveRow, moveHint]
+    : [];
+
   return h(
     "section",
     {},
@@ -1116,6 +1185,7 @@ function generalSection(): HTMLElement {
       h("label", { text: t("Island lives on") }),
       screen,
     ),
+    ...styleRows,
     h("div", { class: "row" },
       h("label", { text: t("Launch at startup") }),
       toggle(settings.autostart, (v) => { settings.autostart = v; void save(); }),

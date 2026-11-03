@@ -376,6 +376,16 @@ fn island_anchor(app: &AppHandle, d: &Desktop) -> Option<(f64, f64, f64)> {
         let (w, _) = d.inner.lock().unwrap().display?;
         return Some((w / 2.0, 0.0, 1.0));
     }
+    // A floating island isn't at the window's top centre: ask it where it is.
+    let floating = app
+        .try_state::<crate::Shared>()
+        .map(|s| island::floating_on(&s.settings.lock().unwrap()))
+        .unwrap_or(false);
+    if floating {
+        if let Some(anchor) = island::island_top_centre(app) {
+            return Some(anchor);
+        }
+    }
     let win = island::window(app)?;
     let pos = win.outer_position().ok()?;
     let size = win.outer_size().ok()?;

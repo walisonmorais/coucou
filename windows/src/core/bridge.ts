@@ -6,6 +6,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { Settings } from "./state";
+import type { IslandLayout } from "../island/floating";
 import type { RecapHistory, RecapPrefs } from "../recap/summary";
 import type { SpotifyState } from "./spotify";
 import type { UpdateStatus } from "./update";
@@ -226,6 +227,14 @@ export const Bridge = {
   focusWindow: (focused: boolean) => call<void>("focus_window", { focused }),
 
   reposition: () => call<void>("reposition"),
+  /** Where Rust put the island in its window (also pushed as `island-layout`). */
+  islandLayout: () => call<IslandLayout>("island_layout"),
+  /** The floating pill is being dragged: Rust carries the window until the button is up. */
+  islandDragBegin: () => call<boolean>("island_drag_begin"),
+  /** Settings → Position: the floating pill to grid point `cell` (0–8, left to right, top to bottom). */
+  islandSnap: (cell: number) => call<boolean>("island_snap", { cell }),
+  /** The grid point the floating pill sits on, or null when it was dragged elsewhere. */
+  islandGridCell: () => call<number | null>("island_grid_cell"),
   fitZoom: (dpr: number) => call<boolean>("fit_zoom", { dpr }),
 
   /** Displays the island can be pinned to: `key` is what `settings.screen` stores. */
@@ -631,7 +640,9 @@ export type BridgeEvent =
   | { name: "cursor"; payload: { x: number; y: number } }
   | { name: "tray"; payload: string }
   | { name: "hook"; payload: Record<string, unknown> }
-  | { name: "screen-changed"; payload: null };
+  | { name: "screen-changed"; payload: null }
+  | { name: "island-layout"; payload: IslandLayout }
+  | { name: "island-moved"; payload: null };
 
 export interface DragDropPayload {
   type: "enter" | "over" | "drop" | "leave";

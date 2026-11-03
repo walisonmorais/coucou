@@ -109,6 +109,12 @@ export interface Settings {
   showClock: boolean;
   /** What the closed island shows at the top of the screen (see core/closed.ts). */
   closedIsland: string;
+  /** "top" (the top edge) or "floating" (a pill put anywhere; Windows). See island/floating.ts. */
+  islandStyle: string;
+  /** How the floating pill moves: "drag", "modifier" (Ctrl + drag) or "menu" (tray). */
+  islandMove: string;
+  /** Where the floating pill was dropped. Rust owns it: whatever the page sends back is ignored. */
+  islandSpot?: { x: number; y: number } | null;
   absenceInterval: number;
   /** Declared pills next to the main one (at most 4), in the order they were added. */
   activeIntegrations: string[];
@@ -182,6 +188,8 @@ export const DEFAULT_SETTINGS: Settings = {
   alertsFromAllPills: false,
   showClock: false,
   closedIsland: "mochi",
+  islandStyle: "top",
+  islandMove: "drag",
   absenceInterval: 180,
   activeIntegrations: [
     "integration_resend", "integration_n8n", "integration_vercel", "integration_github",

@@ -115,6 +115,25 @@ pub struct Settings {
     /// the screen wakes it). Kept as it comes, like `mochi_outfit`: the island
     /// reads what it doesn't know as "mochi".
     pub closed_island: String,
+    /// Where the island lives: "top" (the top edge of the screen, as it
+    /// shipped) or "floating" (a pill the user puts anywhere on the screen,
+    /// Windows only). Kept as it comes: anything but "floating" reads as "top".
+    pub island_style: String,
+    /// How the floating pill is moved: "drag" (press and drag it), "modifier"
+    /// (only with Ctrl held) or "menu" (only after Move the island in the
+    /// tray menu). Anything else reads as "drag".
+    pub island_move: String,
+    /// Where the user left the floating pill: its centre, in physical pixels of
+    /// the virtual desktop. None until it is first moved (it then sits at the
+    /// top centre of the island's display). Owned by the Rust side (island.rs)
+    /// — what a webview sends back is ignored.
+    pub island_spot: Option<IslandSpot>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct IslandSpot {
+    pub x: f64,
+    pub y: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -186,6 +205,9 @@ impl Default for Settings {
             phone_relay_url: String::new(),
             show_clock: false,
             closed_island: "mochi".into(),
+            island_style: "top".into(),
+            island_move: "drag".into(),
+            island_spot: None,
         }
     }
 }
@@ -487,7 +509,10 @@ mod tests {
   "phoneRelay": true,
   "phoneRelayUrl": "wss://relay.example.workers.dev",
   "showClock": true,
-  "closedIsland": "music"
+  "closedIsland": "music",
+  "islandStyle": "floating",
+  "islandMove": "modifier",
+  "islandSpot": { "x": 1200.5, "y": 980.0 }
 }"##;
 
     fn custom() -> Value {
@@ -1010,6 +1035,9 @@ mod tests {
                 "phoneRelayUrl",
                 "showClock",
                 "closedIsland",
+                "islandStyle",
+                "islandMove",
+                "islandSpot",
             ]
         );
         let _ = std::fs::remove_dir_all(&dir);
