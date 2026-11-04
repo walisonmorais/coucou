@@ -31,3 +31,16 @@ test("a key is written the way it is printed", () => {
   setLanguage("fr");
   assert.equal(keyLabel("left_ctrl"), "Ctrl de gauche");
 });
+
+test("mapComboToFlowKey maps standard keys and custom keys correctly", async () => {
+  const { mapComboToFlowKey } = await import("../src/hub/pages/flowsettings.ts");
+  assert.deepEqual(mapComboToFlowKey(["ControlRight"]), { key: "right_ctrl", combo: ["ControlRight"] });
+  assert.deepEqual(mapComboToFlowKey(["AltRight"]), { key: "right_alt", combo: ["AltRight"] });
+  assert.deepEqual(mapComboToFlowKey(["ShiftRight"]), { key: "right_shift", combo: ["ShiftRight"] });
+  assert.deepEqual(mapComboToFlowKey(["ControlLeft"]), { key: "left_ctrl", combo: ["ControlLeft"] });
+  assert.deepEqual(mapComboToFlowKey(["AltLeft"]), { key: "left_alt", combo: ["AltLeft"] });
+  assert.deepEqual(mapComboToFlowKey(["ShiftLeft"]), { key: "left_shift", combo: ["ShiftLeft"] });
+  assert.deepEqual(mapComboToFlowKey(["ControlLeft", "MetaLeft"]), { key: "left_ctrl_super", combo: ["ControlLeft", "MetaLeft"] });
+  assert.deepEqual(mapComboToFlowKey(["F8"]), { key: "custom", combo: ["F8"] });
+  assert.deepEqual(mapComboToFlowKey(["AltLeft", "KeyD"]), { key: "custom", combo: ["AltLeft", "KeyD"] });
+});

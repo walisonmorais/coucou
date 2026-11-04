@@ -6,6 +6,7 @@ import { Bridge } from "../core/bridge";
 import { NO_UPDATE, isBusy, type UpdateStatus } from "../core/update";
 import { h } from "../views/dom";
 import { t } from "../i18n/i18n";
+import { row } from "../hub/ui";
 
 type Toggle = (on: boolean, onChange: (v: boolean) => void) => HTMLElement;
 
@@ -16,6 +17,7 @@ export function updateRows(toggle: Toggle, version: string): HTMLElement[] {
   let status: UpdateStatus = { ...NO_UPDATE, current: version };
   const sw = toggle(false, (on) => void Bridge.updateSetConsent(on));
   const install = h("button", {
+    class: "primary",
     onclick: () => void (status.canInstall ? Bridge.updateShow() : Bridge.updateOpenPage()),
   }) as HTMLButtonElement;
   const check = h("button", {
@@ -28,9 +30,9 @@ export function updateRows(toggle: Toggle, version: string): HTMLElement[] {
       draw();
     },
   }) as HTMLButtonElement;
-  const feedback = h("span", { class: "hint" });
-  const footer = h("span", { class: "hint", style: "flex:1 1 0;min-width:0" });
-  const current = h("span", { class: "hint" });
+  const feedback = h("span", { class: "hub-note", style: "color:var(--hub-accent)" });
+  const footer = h("div", { class: "detail", style: "font-size:12px;color:var(--hub-secondary)" });
+  const current = h("div", { class: "detail", style: "font-size:12px;color:var(--hub-muted)" });
 
   function draw() {
     sw.classList.toggle("on", status.consent === true);
@@ -62,14 +64,13 @@ export function updateRows(toggle: Toggle, version: string): HTMLElement[] {
   });
   draw();
 
+  const details = h("div", { style: "display:flex;flex-direction:column;gap:3px" },
+    h("span", { text: t("Tell me when a new version is out") }),
+    current,
+    footer,
+  );
+
   return [
-    h("div", { class: "row" },
-      h("label", { text: t("Updates") }),
-      sw,
-      h("span", { class: "hint", text: t("Tell me when a new version is out") }),
-    ),
-    h("div", { class: "row" }, h("label", {}), install, check, feedback),
-    h("div", { class: "row" }, h("label", {}), footer),
-    h("div", { class: "row" }, h("label", {}), current),
+    row(t("Updates"), details, h("div", { style: "display:flex;align-items:center;gap:8px" }, feedback, install, check, sw)),
   ];
 }

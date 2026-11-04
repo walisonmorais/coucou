@@ -6,6 +6,7 @@ import { Bridge, type AgentHookStatus } from "../core/bridge";
 import { clear, h } from "../views/dom";
 import { renderDiff, statusDot } from "./parts";
 import { t } from "../i18n/i18n";
+import { card, divider, label, row } from "../hub/ui";
 
 /** In the current language (src/i18n); the settings window redraws on a change. */
 const TEXT = {
@@ -40,24 +41,25 @@ function errorText(err: unknown): string {
   return String(err).replace(/^Error:\s*/, "");
 }
 
-export function agentsSection(list: AgentHookStatus[] | null): HTMLElement {
-  const blocks = h("div", { style: "display:flex;flex-direction:column;gap:14px" });
+export function agentsSection(list: AgentHookStatus[] | null): HTMLElement[] {
+  const container = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
+  const rows: HTMLElement[] = [
+    h("div", { class: "hub-note", text: TEXT.intro }),
+  ];
   if (!list || list.length === 0) {
-    blocks.append(h("div", { class: "hint", text: TEXT.none }));
+    rows.push(divider(), h("div", { class: "hub-note", text: TEXT.none }));
+  } else {
+    for (const status of list) {
+      rows.push(divider(), agentBlock(status));
+    }
   }
-  for (const status of list ?? []) blocks.append(agentBlock(status));
-  return h(
-    "section",
-    {},
-    h("h2", {}, h("span", { text: TEXT.title })),
-    h("div", { class: "hint", text: TEXT.intro }),
-    blocks,
-  );
+  container.append(label(TEXT.title), card(...rows));
+  return [container];
 }
 
 function agentBlock(initial: AgentHookStatus): HTMLElement {
   let status = initial;
-  const head = h("div", { class: "row" });
+  const head = h("div", {});
   const body = h("div", { style: "display:flex;flex-direction:column;gap:10px" });
   const block = h("div", { style: "display:flex;flex-direction:column;gap:8px" }, head, body);
 
@@ -80,23 +82,23 @@ function agentBlock(initial: AgentHookStatus): HTMLElement {
       install.disabled = true;
       install.title = TEXT.relayMissing;
     }
-    head.append(
-      h("div", { style: "display:flex;align-items:center;gap:8px;min-width:132px" },
-        statusDot(status.installed),
-        h("span", { style: "font-size:12.5px", text: status.name }),
-      ),
-      h("span", { class: "hint", text: status.approvals ? TEXT.approvals : TEXT.displayOnly }),
-      h("span", { class: "spacer" }),
-      install,
-    );
+    const actions = h("div", { style: "display:flex;align-items:center;gap:8px" }, install);
     if (status.installed) {
-      head.append(h("button", {
+      actions.append(h("button", {
         class: "danger",
         text: TEXT.uninstall,
         onclick: () => void showPreview(false),
       }));
     }
-    body.append(h("span", { class: "path", text: status.path }));
+    const titleEl = h("div", { style: "display:flex;align-items:center;gap:8px" },
+      statusDot(status.installed),
+      h("span", { text: status.name }),
+    );
+    const detail = h("div", { style: "display:flex;flex-direction:column;gap:2px" },
+      h("span", { text: status.approvals ? TEXT.approvals : TEXT.displayOnly }),
+      h("span", { class: "path", style: "font-size:11.5px;color:var(--hub-muted)", text: status.path }),
+    );
+    head.append(row(titleEl, detail, actions));
   }
 
   async function showPreview(install: boolean) {

@@ -22,6 +22,7 @@ import {
 import { h, clear } from "../views/dom";
 import { startHub, type PageId } from "../hub/shell";
 import { FLOW_PAGE_RENDERERS } from "../hub/pages";
+import { anchor, button as hubButton, card, divider, label, row } from "../hub/ui";
 import { marketsSection } from "./markets";
 import { portfolioSection } from "./portfolio";
 import { claudeModelControl } from "./claude-models";
@@ -169,59 +170,25 @@ async function reviewChange(
 
 // ── Claude Code section ───────────────────────────────────────────────────────
 
-function claudeSection(status: HookStatus): HTMLElement {
-  const body = h("div", { style: "display:flex;flex-direction:column;gap:12px" });
-  const section = h(
-    "section",
-    {},
-    h("h2", {}, statusDot(status.installed), h("span", { text: "Claude Code" })),
-    body,
-  );
+function claudeSection(status: HookStatus): HTMLElement[] {
+  const container = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
 
   const redraw = () => {
-    clear(body);
+    clear(container);
     draw();
   };
   const rebuild = async () => {
     const fresh = await Bridge.hooksStatus();
     if (fresh) Object.assign(status, fresh);
     redraw();
-    const head = section.querySelector("h2")!;
-    clear(head);
-    head.append(statusDot(status.installed), h("span", { text: "Claude Code" }));
   };
 
   function draw() {
-    body.append(
-      h("div", {
-        class: "hint",
-        text: status.installed
-          ? t("Coucou is hooked into your Claude Code sessions. Tool calls, questions and permission requests show up in the island, and you can answer them there.")
-          : t("Install the hooks to see your Claude Code sessions in the island and approve permissions without leaving what you are doing."),
-      }),
-      h("div", { class: "row" },
-        h("label", { text: "settings.json" }),
-        h("span", { class: "path", text: status.settingsPath }),
-      ),
-      h("div", { class: "row" },
-        h("label", { text: t("Relay") }),
-        h("span", { class: "path", text: status.hookPath }),
-        statusDot(status.hookReady),
-      ),
-    );
-
-    if (!status.hookReady) {
-      body.append(h("div", {
-        class: "notice warn",
-        text: t("coucou-hook.exe is not in place yet. Restart Coucou; if it still fails, build it with `cargo build -p coucou-hook`."),
-      }));
-    }
-
-    const actions = h("div", { class: "row" });
+    const actions = h("div", { style: "display:flex;align-items:center;gap:8px" });
     const install = h("button", {
       class: "primary",
       text: status.installed ? t("Reinstall hooks…") : t("Install hooks…"),
-      onclick: () => void reviewChange(body, HOOKS_CHANGE, true, redraw, () => void rebuild()),
+      onclick: () => void reviewChange(container, HOOKS_CHANGE, true, redraw, () => void rebuild()),
     });
     // Writing hook commands that point at a relay which isn't there would give
     // every Claude Code session a broken hook and nothing to show for it.
@@ -234,14 +201,38 @@ function claudeSection(status: HookStatus): HTMLElement {
       actions.append(h("button", {
         class: "danger",
         text: t("Uninstall hooks…"),
-        onclick: () => void reviewChange(body, HOOKS_CHANGE, false, redraw, () => void rebuild()),
+        onclick: () => void reviewChange(container, HOOKS_CHANGE, false, redraw, () => void rebuild()),
       }));
     }
-    body.append(actions);
+
+    const titleEl = h("div", { style: "display:flex;align-items:center;gap:8px" },
+      statusDot(status.installed),
+      h("span", { text: "Claude Code" }),
+    );
+    const introText = status.installed
+      ? t("Coucou is hooked into your Claude Code sessions. Tool calls, questions and permission requests show up in the island, and you can answer them there.")
+      : t("Install the hooks to see your Claude Code sessions in the island and approve permissions without leaving what you are doing.");
+
+    const claudeCard = anchor("agents.claude", card(
+      row(titleEl, introText, actions),
+      divider(),
+      row("settings.json", status.settingsPath),
+      divider(),
+      row(t("Relay"), status.hookPath, statusDot(status.hookReady)),
+      ...(!status.hookReady ? [
+        divider(),
+        h("div", {
+          class: "notice warn",
+          text: t("coucou-hook.exe is not in place yet. Restart Coucou; if it still fails, build it with `cargo build -p coucou-hook`."),
+        }),
+      ] : []),
+    ));
+
+    container.append(label("Claude Code"), claudeCard);
   }
 
   draw();
-  return section;
+  return [container];
 }
 
 // ── Plan usage section ────────────────────────────────────────────────────────
@@ -263,12 +254,11 @@ const PLAN_SETTINGS_TEXT = {
   get showKimi() { return t("Show Kimi Code plan in the notch"); },
 };
 
-function planSection(status: HookStatus): HTMLElement {
-  const body = h("div", { style: "display:flex;flex-direction:column;gap:12px" });
-  const section = h("section", {}, h("h2", {}, h("span", { text: t("Plan usage") })), body);
+function planSection(status: HookStatus): HTMLElement[] {
+  const container = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
 
   const redraw = () => {
-    clear(body);
+    clear(container);
     draw();
   };
   const rebuild = async () => {
@@ -294,7 +284,7 @@ function planSection(status: HookStatus): HTMLElement {
         void save();
       } else {
         // Turned on before the relay is in: install it first; it stays on once confirmed.
-        void reviewChange(body, STATUS_LINE_CHANGE, true, () => void rebuild(), () => {
+        void reviewChange(container, STATUS_LINE_CHANGE, true, () => void rebuild(), () => {
           settings.planRelayInstalled = true;
           settings.showPlanInNotch = true;
           void save().then(rebuild);
@@ -309,59 +299,62 @@ function planSection(status: HookStatus): HTMLElement {
         settings.showPlanInCompactIsland = true;
         void save();
       } else {
-        void reviewChange(body, STATUS_LINE_CHANGE, true, () => void rebuild(), () => {
+        void reviewChange(container, STATUS_LINE_CHANGE, true, () => void rebuild(), () => {
           settings.planRelayInstalled = true;
           settings.showPlanInCompactIsland = true;
           void save().then(rebuild);
         });
       }
     });
-    body.append(
-      h("div", {
-        class: "hint",
-        text: PLAN_SETTINGS_TEXT.claude,
-      }),
-      h("div", { class: "hint", text: PLAN_SETTINGS_TEXT.claudeCli }),
-      h("div", { class: "row" }, h("label", { text: PLAN_SETTINGS_TEXT.showClaude }), sw),
-      h("div", { class: "row" }, h("label", { text: PLAN_SETTINGS_TEXT.showClaudeCompact }), swCompact),
-      h("div", { class: "row" },
-        h("label", { text: t("Relay") }),
-        statusDot(status.planRelayInstalled),
-        h("span", { class: "hint", text: status.planRelayInstalled ? t("installed") : t("not installed") }),
-        status.planRelayInstalled
-          ? h("button", {
-              class: "danger",
-              text: t("Uninstall relay…"),
-              onclick: () => void reviewChange(body, STATUS_LINE_CHANGE, false, redraw, () => void rebuild()),
-            })
-          : h("button", {
-              class: "primary",
-              text: t("Install relay…"),
-              onclick: () => void reviewChange(body, STATUS_LINE_CHANGE, true, redraw, () => void rebuild()),
-            }),
-      ),
-      // Codex: nothing to install, Coucou asks the Codex CLI when the pill shows.
-      h("div", { class: "hint", text: PLAN_SETTINGS_TEXT.codex }),
-      h("div", { class: "row" },
-        h("label", { text: PLAN_SETTINGS_TEXT.showCodex }),
-        toggle(settings.showCodexPlanInNotch, (on) => {
-          settings.showCodexPlanInNotch = on;
-          void save();
+    const swCodex = toggle(settings.showCodexPlanInNotch, (on) => {
+      settings.showCodexPlanInNotch = on;
+      void save();
+    });
+    const swKimi = toggle(settings.showKimiPlanInNotch, (on) => {
+      settings.showKimiPlanInNotch = on;
+      void save();
+    });
+
+    const relayActions = h("div", { style: "display:flex;align-items:center;gap:8px" });
+    if (status.planRelayInstalled) {
+      relayActions.append(
+        statusDot(true),
+        h("span", { class: "hub-note", text: t("installed") }),
+        h("button", {
+          class: "danger",
+          text: t("Uninstall relay…"),
+          onclick: () => void reviewChange(container, STATUS_LINE_CHANGE, false, redraw, () => void rebuild()),
         }),
-      ),
-      h("div", { class: "hint", text: PLAN_SETTINGS_TEXT.kimi }),
-      h("div", { class: "row" },
-        h("label", { text: PLAN_SETTINGS_TEXT.showKimi }),
-        toggle(settings.showKimiPlanInNotch, (on) => {
-          settings.showKimiPlanInNotch = on;
-          void save();
+      );
+    } else {
+      relayActions.append(
+        statusDot(false),
+        h("span", { class: "hub-note", text: t("not installed") }),
+        h("button", {
+          class: "primary",
+          text: t("Install relay…"),
+          onclick: () => void reviewChange(container, STATUS_LINE_CHANGE, true, redraw, () => void rebuild()),
         }),
-      ),
-    );
+      );
+    }
+
+    const planCard = anchor("agents.plan", card(
+      row(PLAN_SETTINGS_TEXT.showClaude, `${PLAN_SETTINGS_TEXT.claude}\n${PLAN_SETTINGS_TEXT.claudeCli}`, sw),
+      divider(),
+      row(PLAN_SETTINGS_TEXT.showClaudeCompact, null, swCompact),
+      divider(),
+      row(t("Relay"), null, relayActions),
+      divider(),
+      row(PLAN_SETTINGS_TEXT.showCodex, PLAN_SETTINGS_TEXT.codex, swCodex),
+      divider(),
+      row(PLAN_SETTINGS_TEXT.showKimi, PLAN_SETTINGS_TEXT.kimi, swKimi),
+    ));
+
+    container.append(label(t("Plan usage")), planCard);
   }
 
   draw();
-  return section;
+  return [container];
 }
 
 // ── Your AI subscriptions ─────────────────────────────────────────────────────
@@ -376,54 +369,49 @@ const SUBSCRIPTION_NAMES: Record<string, string> = {
  * official terminal tool, signed in with the user's own account; off, through
  * its API key. Says whether the tool is installed and how to sign in.
  */
-function subscriptionsSection(): HTMLElement {
-  const list = h("div", { style: "display:flex;flex-direction:column;gap:12px" });
+function subscriptionsSection(): HTMLElement[] {
+  const container = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
   const draw = (rows: SubscriptionStatus[]) => {
-    clear(list);
-    for (const row of rows) {
-      const p = providerDef(row.provider);
-      const sw = toggle(row.on, (on) => {
-        void Bridge.subscriptionSet(row.provider, on).then((next) => {
+    clear(container);
+    const cardRows: HTMLElement[] = [
+      h("div", {
+        class: "hub-note",
+        text: t("Chat on the plan you already pay for. Coucou asks your AI's official terminal tool, signed in with your own account: it never sees your password or your key."),
+      }),
+    ];
+    for (const rowItem of rows) {
+      const p = providerDef(rowItem.provider);
+      const sw = toggle(rowItem.on, (on) => {
+        void Bridge.subscriptionSet(rowItem.provider, on).then((next) => {
           if (next) draw(next);
         });
       });
-      const lines: HTMLElement[] = [];
-      if (row.installed) {
-        lines.push(h("div", { class: "hint", style: "color:#22c55e", text: t("{tool} found ✓", { tool: row.tool }) }));
-        lines.push(h("div", {
-          class: "hint",
-          text: t("Not signed in yet? Run this once in a terminal: {command}", { command: row.signIn }),
-        }));
+      const lines: string[] = [];
+      if (rowItem.installed) {
+        lines.push(t("{tool} found ✓", { tool: rowItem.tool }));
+        lines.push(t("Not signed in yet? Run this once in a terminal: {command}", { command: rowItem.signIn }));
       } else {
-        lines.push(h("div", { class: "row" },
-          h("span", { class: "hint", text: t("{tool} not found.", { tool: row.tool }) }),
-          h("button", { text: t("Install it"), onclick: () => void Bridge.openUrl(row.installUrl) }),
-        ));
+        lines.push(t("{tool} not found.", { tool: rowItem.tool }));
       }
-      if (!row.subscriptionOnly && !row.on) {
-        lines.push(h("div", { class: "hint", text: t("Off: the chat uses your API key below.") }));
+      if (!rowItem.subscriptionOnly && !rowItem.on) {
+        lines.push(t("Off: the chat uses your API key below."));
       }
-      list.append(h("div", {},
-        h("div", { class: "row" },
-          h("i", { class: "dot", style: `background:${p.accent}` }),
-          h("label", { text: SUBSCRIPTION_NAMES[row.provider] ?? p.name }),
-          sw,
-        ),
-        ...lines,
-      ));
+      const titleEl = h("div", { style: "display:flex;align-items:center;gap:8px" },
+        h("i", { class: "dot", style: `background:${p.accent}` }),
+        h("span", { text: SUBSCRIPTION_NAMES[rowItem.provider] ?? p.name }),
+      );
+      const trailing = h("div", { style: "display:flex;align-items:center;gap:8px" });
+      if (!rowItem.installed) {
+        trailing.append(h("button", { text: t("Install it"), onclick: () => void Bridge.openUrl(rowItem.installUrl) }));
+      }
+      trailing.append(sw);
+      cardRows.push(divider(), row(titleEl, lines.join("\n"), trailing));
     }
+    const subCard = anchor("chat.subscriptions", card(...cardRows));
+    container.append(label(t("Your AI subscriptions")), subCard);
   };
   void Bridge.subscriptionStatus().then((rows) => draw(rows ?? []));
-  return h(
-    "section",
-    {},
-    h("h2", { text: t("Your AI subscriptions") }),
-    h("div", {
-      class: "hint",
-      text: t("Chat on the plan you already pay for. Coucou asks your AI's official terminal tool, signed in with your own account: it never sees your password or your key."),
-    }),
-    list,
-  );
+  return [container];
 }
 
 // ── Claude API section ────────────────────────────────────────────────────────
@@ -436,21 +424,21 @@ function apiState(hasKey: boolean, relay: boolean): string {
     : t("No key yet — the chat needs one.");
 }
 
-function apiSection(hasKey: boolean, relay: boolean): HTMLElement {
+function apiSection(hasKey: boolean, relay: boolean): HTMLElement[] {
   const dot = statusDot(hasKey || relay);
-  const state = h("span", { class: "hint", text: apiState(hasKey, relay) });
+  const state = h("div", { class: "detail", text: apiState(hasKey, relay) });
 
   const field = h("input", {
     type: "password",
     placeholder: hasKey ? `••••••••••••  ${t("(stored)")}` : "sk-ant-...",
-    style: "flex:1 1 auto;min-width:0",
+    style: "width:220px",
     autocomplete: "off",
     spellcheck: "false",
   }) as HTMLInputElement;
 
   const saveBtn = h("button", { class: "primary", text: t("Save key") });
   const clearBtn = h("button", { class: "danger", text: t("Remove") });
-  const feedback = h("div", {});
+  const feedback = h("div", { class: "hub-note" });
 
   async function refresh() {
     const present = (await Bridge.secretPresent("anthropic-api-key")) ?? false;
@@ -469,10 +457,12 @@ function apiSection(hasKey: boolean, relay: boolean): HTMLElement {
     try {
       await Bridge.secretSet("anthropic-api-key", value);
       field.value = "";
-      feedback.append(h("div", { class: "notice ok", text: t("Saved. It never touches disk.") }));
+      feedback.textContent = t("Saved. It never touches disk.");
+      feedback.style.color = "var(--hub-green)";
       await refresh();
     } catch (err) {
-      feedback.append(h("div", { class: "notice err", text: t("Could not save: {error}", { error: String(err) }) }));
+      feedback.textContent = t("Could not save: {error}", { error: String(err) });
+      feedback.style.color = "var(--hub-red)";
     }
   });
 
@@ -480,10 +470,12 @@ function apiSection(hasKey: boolean, relay: boolean): HTMLElement {
     clear(feedback);
     try {
       await Bridge.secretClear("anthropic-api-key");
-      feedback.append(h("div", { class: "notice ok", text: t("Key removed.") }));
+      feedback.textContent = t("Key removed.");
+      feedback.style.color = "var(--hub-green)";
       await refresh();
     } catch (err) {
-      feedback.append(h("div", { class: "notice err", text: t("Could not remove: {error}", { error: String(err) }) }));
+      feedback.textContent = t("Could not remove: {error}", { error: String(err) });
+      feedback.style.color = "var(--hub-red)";
     }
   });
 
@@ -495,15 +487,22 @@ function apiSection(hasKey: boolean, relay: boolean): HTMLElement {
 
   clearBtn.style.display = hasKey ? "" : "none";
 
-  return h(
-    "section",
-    {},
-    h("h2", {}, dot, h("span", { text: "Claude" })),
+  const keyRow = row(
+    t("API key"),
     state,
-    h("div", { class: "row" }, h("label", { text: t("API key") }), field, saveBtn, clearBtn),
-    model.element,
-    feedback,
+    h("div", { style: "display:flex;align-items:center;gap:8px" }, field, saveBtn, clearBtn, dot),
   );
+
+  const modelRow = row(t("Model"), null, model.element);
+
+  const claudeCard = anchor("chat.anthropic", card(
+    keyRow,
+    divider(),
+    modelRow,
+    feedback,
+  ));
+
+  return [label("Claude"), claudeCard];
 }
 
 // ── Active pills section ──────────────────────────────────────────────────────
@@ -513,9 +512,8 @@ function apiSection(hasKey: boolean, relay: boolean): HTMLElement {
  * always on and takes no slot, and declare the agents and chat providers you
  * want as pills. Services are declared in Integrations below, next to their keys.
  */
-function activePillsSection(connected: Record<string, boolean>): HTMLElement {
-  const slots = h("div", { class: "hint" });
-  const main = h("select", {}) as HTMLSelectElement;
+function activePillsSection(connected: Record<string, boolean>): HTMLElement[] {
+  const main = h("select", { class: "hub-select" }) as HTMLSelectElement;
   for (const def of mainPillChoices()) main.append(h("option", { value: def.id, text: def.name }));
   main.addEventListener("change", () => {
     const next = chooseMainPill(settings, main.value);
@@ -524,7 +522,7 @@ function activePillsSection(connected: Record<string, boolean>): HTMLElement {
     settings.activeIntegrations = next.activeIntegrations;
     declaredChanged();
   });
-  const groups = h("div", { style: "display:flex;flex-direction:column;gap:12px" });
+  const container = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
 
   /** Why a pill would show nothing yet, as on the Mac's row. */
   function hint(def: PillDefinition): string | null {
@@ -535,20 +533,19 @@ function activePillsSection(connected: Record<string, boolean>): HTMLElement {
     return null;
   }
 
-  function row(def: PillDefinition): HTMLElement {
+  function pillRow(def: PillDefinition): HTMLElement {
     const isMain = def.id === settings.mainPill;
     const on = settings.activeIntegrations.includes(def.id);
     const full = !isMain && !on && settings.activeIntegrations.length >= MAX_ACTIVE;
-    const el = h("div", { class: full ? "pill-row full" : "pill-row" },
-      colorDot(def, "width:10px;height:10px", () => settings.pillColors, pickColor),
-      h("span", { class: "name", text: def.name }),
+    const dot = colorDot(def, "width:10px;height:10px;flex-shrink:0", () => settings.pillColors, pickColor);
+    const titleEl = h("div", { style: "display:flex;align-items:center;gap:10px" },
+      dot,
+      h("span", { text: def.name }),
     );
     if (isMain) {
-      el.append(h("span", { class: "state", text: t("Main") }));
-      return el;
+      return row(titleEl, null, h("span", { class: "hub-note", style: "color:var(--hub-muted);font-weight:500", text: t("Main") }));
     }
     const why = hint(def);
-    el.append(h("span", { class: "state", text: why ?? "" }));
     const sw = h("button", { class: on ? "switch on" : "switch" }) as HTMLButtonElement;
     sw.disabled = full;
     sw.addEventListener("click", () => {
@@ -557,35 +554,40 @@ function activePillsSection(connected: Record<string, boolean>): HTMLElement {
       settings.activeIntegrations = next;
       declaredChanged();
     });
-    el.append(sw);
-    return el;
+    return row(titleEl, why, sw);
   }
 
   function draw() {
+    clear(container);
     const used = settings.activeIntegrations.length;
-    slots.textContent = t("{used}/{max} slots in use — the main tool doesn't take one.", { used, max: MAX_ACTIVE });
-    slots.classList.toggle("full", used >= MAX_ACTIVE);
+    const slotsText = t("{used}/{max} slots in use — the main tool doesn't take one.", { used, max: MAX_ACTIVE });
     main.value = settings.mainPill;
-    clear(groups);
+
+    const mainCard = anchor("pills.main", card(
+      row(
+        t("Main tool"),
+        `${t("Choose the tools you use. Coucou only shows what you declare here.")}\n${slotsText}`,
+        main,
+      ),
+    ));
+    container.append(label(t("Main tool")), mainCard);
+
     for (const cat of PILL_CATEGORIES) {
       if (cat.id === "service") continue;
       const pills = availablePills().filter((p) => p.category === cat.id);
       if (pills.length === 0) continue;
-      groups.append(h("div", { class: "pill-group" }, h("h3", { text: t(cat.title) }), ...pills.map(row)));
+      const rows: HTMLElement[] = [];
+      pills.forEach((p, idx) => {
+        if (idx > 0) rows.push(divider());
+        rows.push(pillRow(p));
+      });
+      container.append(label(t(cat.title)), card(...rows));
     }
   }
   declaredViews.push(draw);
   draw();
 
-  return h(
-    "section",
-    {},
-    h("h2", {}, h("span", { text: t("Active pills") })),
-    h("div", { class: "hint", text: t("Choose the tools you use. Coucou only shows what you declare here.") }),
-    slots,
-    h("div", { class: "row" }, h("label", { text: t("Main tool") }), main),
-    groups,
-  );
+  return [container];
 }
 
 // ── Chat providers section ────────────────────────────────────────────────────
@@ -629,8 +631,10 @@ const CLOUD: CloudDef[] = [
 function chatProvidersSection(
   present: Record<string, boolean>,
   keyChanged: (key: string, on: boolean) => void,
-): HTMLElement {
-  const list = h("div", { style: "display:flex;flex-direction:column;gap:8px" });
+): HTMLElement[] {
+  const cardRows: HTMLElement[] = [
+    h("div", { class: "hub-note", text: CHAT_STRINGS.providersHint }),
+  ];
   for (const def of CLOUD) {
     const p = providerDef(def.id);
     const key = p.key!;
@@ -639,7 +643,7 @@ function chatProvidersSection(
       placeholder: present[key] ? CHAT_STRINGS.stored : def.placeholder,
       autocomplete: "off",
       spellcheck: "false",
-      style: "flex:1 1 auto;min-width:0",
+      style: "width:200px",
     }) as HTMLInputElement;
     const dotEl = statusDot(present[key] ?? false);
     const saveBtn = h("button", { text: CHAT_STRINGS.save });
@@ -675,24 +679,21 @@ function chatProvidersSection(
       refresh();
     });
     refresh();
-    list.append(
-      h("div", { class: "row" },
-        h("label", {},
-          h("i", { class: "dot", style: `background:${p.accent};margin-right:8px` }),
-          h("span", { text: def.name }),
-        ),
-        input, saveBtn, removeBtn, dotEl,
-      ),
-      h("div", { class: "hint", style: "margin:-4px 0 0 144px", text: t("Key from {site}", { site: def.where }) }),
+
+    const titleEl = h("div", { style: "display:flex;align-items:center;gap:8px" },
+      h("i", { class: "dot", style: `background:${p.accent}` }),
+      h("span", { text: def.name }),
+    );
+    const controls = h("div", { style: "display:flex;align-items:center;gap:8px" },
+      input, saveBtn, removeBtn, dotEl,
+    );
+    cardRows.push(
+      divider(),
+      row(titleEl, t("Key from {site}", { site: def.where }), controls),
     );
   }
-  return h(
-    "section",
-    {},
-    h("h2", {}, h("span", { text: CHAT_STRINGS.providersTitle })),
-    h("div", { class: "hint", text: CHAT_STRINGS.providersHint }),
-    list,
-  );
+  const providersCard = anchor("chat.others", card(...cardRows));
+  return [label(CHAT_STRINGS.providersTitle), providersCard];
 }
 
 // ── Local models section ──────────────────────────────────────────────────────
@@ -725,18 +726,19 @@ function exposureNotice(url: string, withKey: boolean): HTMLElement | null {
   }
 }
 
-function localSection(customKey: boolean): HTMLElement {
-  const body = h("div", { style: "display:flex;flex-direction:column;gap:14px" });
-  const section = h(
-    "section",
-    {},
-    h("h2", {}, h("span", { text: CHAT_STRINGS.localTitle })),
-    h("div", { class: "hint", text: CHAT_STRINGS.localHint }),
-    body,
-  );
+function localSection(customKey: boolean): HTMLElement[] {
+  const container = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
+
   const redraw = () => {
-    clear(body);
-    for (const id of Object.keys(LOCAL) as LocalId[]) body.append(serverBlock(id));
+    clear(container);
+    const cardRows: HTMLElement[] = [
+      h("div", { class: "hub-note", text: CHAT_STRINGS.localHint }),
+    ];
+    for (const id of Object.keys(LOCAL) as LocalId[]) {
+      cardRows.push(divider(), serverBlock(id));
+    }
+    const localCard = anchor("chat.local", card(...cardRows));
+    container.append(label(CHAT_STRINGS.localTitle), localCard);
   };
 
   function serverBlock(id: LocalId): HTMLElement {
@@ -744,13 +746,12 @@ function localSection(customKey: boolean): HTMLElement {
     const p = providerDef(id);
     const field = p.urlField!;
     const connected = settings[field] !== "";
-    const status = h("div", {});
+    const status = h("div", { class: "hub-note" });
     const exposure = h("div", {});
-    const label = h("label", {},
-      h("i", { class: "dot", style: `background:${p.accent};margin-right:8px` }),
+    const titleEl = h("div", { style: "display:flex;align-items:center;gap:8px" },
+      h("i", { class: "dot", style: `background:${p.accent}` }),
       h("span", { text: t(def.name) }),
     );
-    const block = h("div", { style: "display:flex;flex-direction:column;gap:6px" });
 
     if (connected) {
       const inUse = settings.chatProvider === id;
@@ -771,30 +772,35 @@ function localSection(customKey: boolean): HTMLElement {
         await save();
         redraw();
       });
-      block.append(
-        h("div", { class: "row" }, label, h("span", { class: "path", text: settings[field] }), statusDot(true), use, disconnect),
-        status,
-      );
       exposure.append(exposureNotice(settings[field], id === "custom" && customKey) ?? "");
-      block.append(exposure);
-      return block;
+      const detail = h("div", { style: "display:flex;flex-direction:column;gap:3px" },
+        h("span", { class: "path", style: "font-size:12px;color:var(--hub-muted)", text: settings[field] }),
+        exposure,
+      );
+      const trailing = h("div", { style: "display:flex;align-items:center;gap:8px" },
+        statusDot(true),
+        use,
+        disconnect,
+      );
+      return row(titleEl, detail, trailing);
     }
 
     const input = h("input", {
       type: "text",
       placeholder: def.usual || "https://llm.example.com",
-      style: "flex:1 1 auto;min-width:0",
+      style: "width:180px",
       spellcheck: "false",
       autocomplete: "off",
     }) as HTMLInputElement;
-    // A custom server may want a key; it goes to the keychain, never to settings.json.
+
     const key = h("input", {
       type: "password",
       placeholder: customKey ? CHAT_STRINGS.stored : CHAT_STRINGS.keyOptional,
-      style: "flex:1 1 auto;min-width:0",
+      style: "width:150px",
       autocomplete: "off",
       spellcheck: "false",
     }) as HTMLInputElement;
+
     const connect = h("button", { class: "primary", text: CHAT_STRINGS.connect });
 
     const showExposure = () => {
@@ -809,10 +815,9 @@ function localSection(customKey: boolean): HTMLElement {
     connect.addEventListener("click", async () => {
       connect.disabled = true;
       clear(status);
-      status.append(h("div", { class: "hint", text: CHAT_STRINGS.connecting }));
+      status.append(h("div", { class: "hub-note", text: CHAT_STRINGS.connecting }));
       try {
         if (id === "custom" && key.value.trim()) {
-          // Stored with this address: the key is only ever sent there.
           await Bridge.localSetKey(input.value || def.usual, key.value.trim());
           key.value = "";
           customKey = true;
@@ -837,16 +842,22 @@ function localSection(customKey: boolean): HTMLElement {
       connect.disabled = false;
     });
 
-    block.append(h("div", { class: "row" }, label, input, connect));
-    if (id === "custom") block.append(h("div", { class: "row" }, h("label", { text: "" }), key));
-    block.append(status, exposure);
+    const trailing = h("div", { style: "display:flex;align-items:center;gap:8px" },
+      input,
+      ...(id === "custom" ? [key] : []),
+      connect,
+    );
+    const detail = h("div", { style: "display:flex;flex-direction:column;gap:3px" },
+      exposure,
+      status,
+    );
     showExposure();
-    return block;
+    return row(titleEl, detail, trailing);
   }
 
   redraw();
   localRedraw = redraw;
-  return section;
+  return [container];
 }
 
 // ── Integrations section ──────────────────────────────────────────────────────
@@ -913,16 +924,15 @@ function declaredChanged() {
   void save();
 }
 
-function integrationsSection(present: Record<string, boolean>): HTMLElement {
-  const note = h("div", { class: "hint" });
-  const list = h("div", { style: "display:flex;flex-direction:column;gap:14px" });
-
+function integrationsSection(present: Record<string, boolean>): HTMLElement[] {
+  const note = h("div", { class: "hub-note" });
   function updateNote() {
     const used = settings.activeIntegrations.length;
     note.textContent = t("Pick up to {max} pills to show next to Mochi — {used}/{max} in use. Keys are stored in the {store}, never on disk.", { max: MAX_ACTIVE, used, store: KEY_STORE });
   }
   declaredViews.push(updateNote);
 
+  const cardRows: HTMLElement[] = [note];
   const offered = new Set(availablePills().map((p) => p.id));
   for (const def of INTEGRATIONS.filter((d) => offered.has(d.id))) {
     const active = settings.activeIntegrations.includes(def.id);
@@ -939,14 +949,14 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
       declaredChanged();
     });
 
-    const rows = h("div", { style: "display:flex;flex-direction:column;gap:6px;flex:1 1 auto;min-width:0" });
+    const rows = h("div", { style: "display:flex;flex-direction:column;gap:6px;align-items:flex-end" });
     for (const field of def.fields) {
       const input = h("input", {
         type: field.secret ? "password" : "text",
         placeholder: present[field.key] ? CHAT_STRINGS.stored : field.placeholder,
         autocomplete: "off",
         spellcheck: "false",
-        style: "flex:1 1 auto;min-width:0",
+        style: "width:180px",
       }) as HTMLInputElement;
       const saveBtn = h("button", { text: t("Save") });
       const dotEl = statusDot(present[field.key] ?? false);
@@ -963,43 +973,48 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement {
         }
       });
       rows.append(
-        h("div", { class: "row" },
-          h("label", { style: "min-width:104px", text: t(field.label) }),
+        h("div", { style: "display:flex;align-items:center;gap:8px" },
+          h("span", { class: "hub-note", text: t(field.label) }),
           input, saveBtn, dotEl,
         ),
       );
     }
 
-    if (def.hint) rows.append(h("div", { class: "hint", text: t(def.hint) }));
+    let spotifyNote: HTMLElement | null = null;
     if (def.id === "integration_spotify") {
-      // As on the Mac's row: said only when there is no Spotify to launch.
-      const hint = h("div", { class: "hint", style: "padding-top:5px" });
-      rows.append(hint);
+      spotifyNote = h("div", { class: "hub-note" });
       void Bridge.spotifyInstalled().then((ok) => {
-        hint.textContent = ok === false ? t("Not installed") : "";
+        if (spotifyNote) spotifyNote.textContent = ok === false ? t("Not installed") : "";
       });
     }
 
-    list.append(
-      h("div", { style: "display:flex;gap:12px;align-items:flex-start" },
-        h("div", { style: "display:flex;align-items:center;gap:8px;min-width:132px;padding-top:4px" },
-          sw,
-          colorDot(def, "", () => settings.pillColors, pickColor),
-          h("span", { style: "font-size:12.5px", text: def.name }),
-        ),
-        rows,
-      ),
+    const detailText = def.hint ? t(def.hint) : null;
+    const detailEl = h("div", { style: "display:flex;flex-direction:column;gap:2px" });
+    if (detailText) detailEl.append(h("span", { text: detailText }));
+    if (spotifyNote) detailEl.append(spotifyNote);
+
+    const titleEl = h("div", { style: "display:flex;align-items:center;gap:10px" },
+      colorDot(def, "width:10px;height:10px;flex-shrink:0", () => settings.pillColors, pickColor),
+      h("span", { text: def.name }),
     );
+
+    const trailing = h("div", { style: "display:flex;align-items:center;gap:10px" },
+      rows,
+      sw,
+    );
+
+    cardRows.push(divider(), row(titleEl, detailEl, trailing));
   }
 
   updateNote();
-  return h("section", {}, h("h2", {}, h("span", { text: t("Integrations") })), note, list);
+  const integrationsCard = anchor("integrations.all", card(...cardRows));
+  return [label(t("Integrations")), integrationsCard];
 }
 
 /** WhatsApp (experimental), under the other integrations: its pill is turned on from its own switch. */
 function whatsappSections(): HTMLElement[] {
   if (!availablePills().some((p) => p.id === WHATSAPP_ID)) return [];
-  return [whatsappSection({
+  return whatsappSection({
     toggle,
     maxPills: MAX_ACTIVE,
     pillActive: () => settings.activeIntegrations.includes(WHATSAPP_ID),
@@ -1014,12 +1029,12 @@ function whatsappSections(): HTMLElement[] {
       }
       declaredChanged();
     },
-  })];
+  });
 }
 
 // ── General section ───────────────────────────────────────────────────────────
 
-function generalSection(): HTMLElement {
+function generalSection(): HTMLElement[] {
   const volume = h("input", {
     type: "range", min: "0", max: "0.2", step: "0.005",
     value: String(settings.soundVolume),
@@ -1030,32 +1045,37 @@ function generalSection(): HTMLElement {
   });
 
   // Your own sounds: the folder, a reload, and how many are replaced.
-  const customCount = h("span", { class: "hint" });
+  const customCount = h("span", { class: "hub-note" });
   const countCustom = () =>
     void Bridge.customSounds(SOUND_NAMES).then((own) => {
       const n = own?.length ?? 0;
       customCount.textContent = n > 0 ? t("{0} custom", { 0: n }) : "";
     });
   countCustom();
-  const soundsFolder = h("button", { text: t("Open sounds folder"), onclick: () => void Bridge.revealSoundsFolder() });
-  const reloadSounds = h("button", {
-    text: t("Reload sounds"),
-    onclick: () => void Bridge.reloadSounds().then(() => window.setTimeout(countCustom, 300)),
-  });
+  const soundsFolder = hubButton(t("Open sounds folder"), () => void Bridge.revealSoundsFolder());
+  const reloadSounds = hubButton(
+    t("Reload sounds"),
+    () => void Bridge.reloadSounds().then(() => window.setTimeout(countCustom, 300)),
+  );
 
   const autoClose = h("input", {
+    class: "hub-input",
     type: "number", min: "5", max: "120", step: "1",
     value: String(Math.round(settings.autoCloseInterval)),
-    style: "width:72px",
+    style: "width:64px;text-align:center",
   }) as HTMLInputElement;
   autoClose.addEventListener("change", () => {
     settings.autoCloseInterval = Math.max(5, Math.min(120, Number(autoClose.value) || 15));
     autoClose.value = String(settings.autoCloseInterval);
     void save();
   });
+  const autoCloseBox = h("div", { style: "display:flex;align-items:center;gap:6px" },
+    autoClose,
+    h("span", { class: "hub-note", text: "s" }),
+  );
 
   // The closed island (core/closed.ts): what stays at the top of the screen.
-  const closed = h("select", {}) as HTMLSelectElement;
+  const closed = h("select", { class: "hub-select" }) as HTMLSelectElement;
   closed.append(
     h("option", { value: "mochi", text: t("Mochi, as on a Mac without a notch") }),
     h("option", { value: "time", text: t("The time") }),
@@ -1071,7 +1091,7 @@ function generalSection(): HTMLElement {
     void save();
   });
 
-  const screen = h("select", {}) as HTMLSelectElement;
+  const screen = h("select", { class: "hub-select" }) as HTMLSelectElement;
   screen.append(
     h("option", { value: "primary", text: t("Main display") }),
     h("option", { value: "cursor", text: t("Display under the cursor") }),
@@ -1079,9 +1099,6 @@ function generalSection(): HTMLElement {
   screen.value = settings.screen;
   void Bridge.listMonitors().then((list) => {
     for (const m of list ?? []) screen.append(h("option", { value: m.key, text: m.label }));
-    // Set again now the option exists. A display saved under an older key (moved,
-    // resized, or saved before names were kept) is shown by its place or its
-    // name; one that is gone shows as the main one.
     const saved = settings.screen;
     const [place, name] = saved.split("|");
     const keys = (list ?? []).map((m) => m.key);
@@ -1097,27 +1114,21 @@ function generalSection(): HTMLElement {
     void save();
   });
 
-  // The island at the top edge, or a pill the user puts anywhere (Windows only:
-  // Wayland lets no app place its own window). See island/floating.ts.
   const canFloat = navigator.userAgent.includes("Windows");
-  const style = h("select", {}) as HTMLSelectElement;
+  const style = h("select", { class: "hub-select" }) as HTMLSelectElement;
   style.append(
     h("option", { value: "top", text: t("At the top of the screen") }),
     h("option", { value: "floating", text: t("Floating pill, anywhere") }),
   );
   style.value = islandStyle(settings.islandStyle);
-  const move = h("select", {}) as HTMLSelectElement;
+  const move = h("select", { class: "hub-select" }) as HTMLSelectElement;
   move.append(
     h("option", { value: "drag", text: t("Press and drag it") }),
     h("option", { value: "modifier", text: t("Ctrl + drag") }),
     h("option", { value: "menu", text: t("Only from the tray menu") }),
   );
   move.value = islandMove(settings.islandMove);
-  const moveRow = h("div", { class: "row" }, h("label", { text: t("Move the island") }), move);
-  const moveHint = h("div", {
-    class: "hint",
-    text: t("The pill stays where you drop it. Low on the screen it opens upwards. Dragging Mochi still puts him on the desktop; Ctrl + drag moves the pill from anywhere. From the tray: Move the island."),
-  });
+
   // Position: nine points of the display, as a 3×3 grid; the pill's own one lit.
   const cellNames = [
     t("Top left"), t("Top center"), t("Top right"),
@@ -1141,14 +1152,15 @@ function generalSection(): HTMLElement {
   const refreshCell = () => {
     if (style.value === "floating") void Bridge.islandGridCell().then((c) => showCell(c ?? null));
   };
-  // The pill may have been dragged while this window was elsewhere.
   window.addEventListener("focus", refreshCell);
-  const posRow = h("div", { class: "row" }, h("label", { text: t("Position") }), grid);
-  const posHint = h("div", { class: "hint", text: t("Pick the pill's spot on the screen, on a grid") });
+  const posRow = row(t("Position"), t("Pick the pill's spot on the screen, on a grid"), grid);
+  const moveRow = row(t("Move the island"), t("The pill stays where you drop it. Low on the screen it opens upwards. Dragging Mochi still puts him on the desktop; Ctrl + drag moves the pill from anywhere. From the tray: Move the island."), move);
+  const divPos = divider();
+  const divMove = divider();
 
   const showMove = () => {
     const on = style.value === "floating";
-    for (const el of [moveRow, moveHint, posRow, posHint]) el.style.display = on ? "" : "none";
+    for (const el of [posRow, divPos, moveRow, divMove]) el.style.display = on ? "" : "none";
     refreshCell();
   };
   showMove();
@@ -1161,69 +1173,57 @@ function generalSection(): HTMLElement {
     settings.islandMove = move.value;
     void save();
   });
-  const styleRows = canFloat
-    ? [h("div", { class: "row" }, h("label", { text: t("Island style") }), style), posRow, posHint, moveRow, moveHint]
-    : [];
 
-  return h(
-    "section",
-    {},
-    h("h2", {}, h("span", { text: t("General") })),
-    h("div", { class: "row" },
-      h("label", { text: t("Sound") }),
-      toggle(settings.soundEnabled, (v) => { settings.soundEnabled = v; void save(); }),
-      volume,
-    ),
-    h("div", { class: "row" }, soundsFolder, reloadSounds, customCount),
-    h("div", { class: "hint", text: t("Drop a file named like one of Mochi's sounds (finish.wav, approval.mp3, greet.m4a…) in the sounds folder to replace it, then Reload.") }),
-    h("div", { class: "row" },
-      h("label", { text: t("Open on hover") }),
-      toggle(settings.openOnHover, (v) => { settings.openOnHover = v; void save(); }),
-    ),
-    h("div", { class: "hint", text: t("Hovering the island opens it; it folds again shortly after the pointer leaves. Click inside to keep it open.") }),
-    h("div", { class: "row" },
-      h("label", { text: t("Show synced lyrics") }),
-      toggle(settings.lyricsEnabled, (v) => { settings.lyricsEnabled = v; void save(); }),
-    ),
-    h("div", { class: "hint", text: t("The line being sung on the Spotify and Now Playing cards. Looks the song up on LRCLIB (lrclib.net), a free lyrics database: only its title, artist, album and length are sent.") }),
-    h("div", { class: "row" },
-      h("label", { text: t("Open for every pill’s alerts") }),
-      toggle(settings.alertsFromAllPills, (v) => { settings.alertsFromAllPills = v; void save(); }),
-    ),
-    h("div", { class: "hint", text: t("When a pill other than the one shown finishes or hits an error, the notch shows it for a moment, then the pill you had comes back.") }),
-    h("div", { class: "row" },
-      h("label", { text: t("Show clock in the island") }),
-      toggle(settings.showClock, (v) => { settings.showClock = v; void save(); }),
-    ),
-    h("div", { class: "hint", text: t("The date and the time in the middle of the island when it is compact.") }),
-    h("div", { class: "row" },
-      h("label", { text: t("Closed island shows") }),
-      closed,
-    ),
-    h("div", { class: "hint", text: t("A PC has no notch: once closed, a small island stays at the top of the screen. Hover it to bring Coucou back. Hidden, move the pointer to the very top of the screen.") }),
-    h("div", { class: "row" },
-      h("label", { text: t("Headphones while music plays") }),
-      toggle(settings.headphonesWithMusic, (v) => { settings.headphonesWithMusic = v; void save(); }),
-    ),
-    h("div", { class: "hint", text: t("Mochi puts on headphones while he dances to Spotify or Now Playing, then goes back to his outfit.") }),
-    h("div", { class: "row" },
-      h("label", { text: t("Auto-close") }),
-      autoClose,
-      h("span", { class: "hint", text: t("seconds after you leave the island") }),
-    ),
-    h("div", { class: "row" },
-      h("label", { text: t("Island lives on") }),
-      screen,
-    ),
-    ...styleRows,
-    h("div", { class: "row" },
-      h("label", { text: t("Launch at startup") }),
-      toggle(settings.autostart, (v) => { settings.autostart = v; void save(); }),
-    ),
-    ...recapRows(),
-    ...updateRows(toggle, version),
+  const soundCard = anchor("general.sound", card(
+    row(t("Sound"), null, h("div", { style: "display:flex;align-items:center;gap:12px" }, toggle(settings.soundEnabled, (v) => { settings.soundEnabled = v; void save(); }), volume)),
+    divider(),
+    row(t("Open sounds folder"), t("Drop a file named like one of Mochi's sounds (finish.wav, approval.mp3, greet.m4a…) in the sounds folder to replace it, then Reload."), h("div", { style: "display:flex;align-items:center;gap:8px" }, soundsFolder, reloadSounds, customCount)),
+    divider(),
+    row(t("Headphones while music plays"), t("Mochi puts on headphones while he dances to Spotify or Now Playing, then goes back to his outfit."), toggle(settings.headphonesWithMusic, (v) => { settings.headphonesWithMusic = v; void save(); })),
+  ));
+
+  const islandCard = anchor("general.behavior", card(
+    row(t("Open on hover"), t("Hovering the island opens it; it folds again shortly after the pointer leaves. Click inside to keep it open."), toggle(settings.openOnHover, (v) => { settings.openOnHover = v; void save(); })),
+    divider(),
+    row(t("Show clock in the island"), t("The date and the time in the middle of the island when it is compact."), toggle(settings.showClock, (v) => { settings.showClock = v; void save(); })),
+    divider(),
+    row(t("Closed island shows"), t("A PC has no notch: once closed, a small island stays at the top of the screen. Hover it to bring Coucou back. Hidden, move the pointer to the very top of the screen."), closed),
+    divider(),
+    row(t("Open for every pill’s alerts"), t("When a pill other than the one shown finishes or hits an error, the notch shows it for a moment, then the pill you had comes back."), toggle(settings.alertsFromAllPills, (v) => { settings.alertsFromAllPills = v; void save(); })),
+    divider(),
+    row(t("Show synced lyrics"), t("The line being sung on the Spotify and Now Playing cards. Looks the song up on LRCLIB (lrclib.net), a free lyrics database: only its title, artist, album and length are sent."), toggle(settings.lyricsEnabled, (v) => { settings.lyricsEnabled = v; void save(); })),
+    divider(),
+    row(t("Auto-close"), t("seconds after you leave the island"), autoCloseBox),
+    divider(),
+    row(t("Island lives on"), t("Main display"), screen),
+    ...(canFloat ? [
+      divider(),
+      row(t("Island style"), null, style),
+      divPos,
+      posRow,
+      divMove,
+      moveRow,
+    ] : []),
+  ));
+
+  const systemCard = anchor("general.startup", card(
+    row(t("Launch at startup"), null, toggle(settings.autostart, (v) => { settings.autostart = v; void save(); })),
+    divider(),
     languageRow(),
-  );
+    divider(),
+    ...recapRows(),
+    divider(),
+    ...updateRows(toggle, version),
+  ));
+
+  return [
+    label(t("Sound")),
+    soundCard,
+    label(t("Notch")),
+    islandCard,
+    label(t("General")),
+    systemCard,
+  ];
 }
 
 /**
@@ -1232,16 +1232,16 @@ function generalSection(): HTMLElement {
  * Both windows and the tray switch in place, without a restart.
  */
 function languageRow(): HTMLElement {
-  const select = h("select", {}) as HTMLSelectElement;
-  select.append(h("option", { value: "", text: t("System") }));
-  for (const { code, name } of LANGUAGES) select.append(h("option", { value: code, text: name, lang: code }));
-  select.value = LANGUAGES.some((l) => l.code === settings.language) ? settings.language : "";
-  select.addEventListener("change", () => {
-    settings.language = select.value;
+  const selectEl = h("select", { class: "hub-select" }) as HTMLSelectElement;
+  selectEl.append(h("option", { value: "", text: t("System") }));
+  for (const { code, name } of LANGUAGES) selectEl.append(h("option", { value: code, text: name, lang: code }));
+  selectEl.value = LANGUAGES.some((l) => l.code === settings.language) ? settings.language : "";
+  selectEl.addEventListener("change", () => {
+    settings.language = selectEl.value;
     void save();
     applyLanguage();
   });
-  return h("div", { class: "row" }, h("label", { text: t("Language") }), select);
+  return row(t("Language"), null, selectEl);
 }
 
 // ── Shortcuts section ─────────────────────────────────────────────────────────
@@ -1280,10 +1280,11 @@ const SHORTCUTS_UI = {
   get refused() { return t("Not set by your desktop"); },
 };
 
-function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
+function shortcutsSection(initial: ShortcutsReport | null): HTMLElement[] {
   let report = initial;
-  const list = h("div", { class: "shortcut-list" });
-  const feedback = h("div", {});
+  const container = h("div", { style: "display:flex;flex-direction:column;gap:18px" });
+  const globalCardBody = h("div", { style: "display:flex;flex-direction:column;gap:14px" });
+  const feedback = h("div", { class: "hub-note" });
   const blockedNote = h("div", {});
 
   let stopRecording: (() => void) | null = null;
@@ -1364,9 +1365,24 @@ function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
     window.addEventListener("blur", onBlur);
   }
 
+  const reset = h("button", {
+    class: "danger",
+    text: SHORTCUTS_UI.reset,
+    onclick: () => {
+      stopRecording?.();
+      settings.shortcuts = {};
+      clear(feedback);
+      void save();
+      draw();
+    },
+  });
+
   function draw() {
-    clear(list);
+    clear(globalCardBody);
     const dups = duplicates(activeKeys(settings.shortcuts));
+    const rows: HTMLElement[] = [
+      h("div", { class: "hub-note", text: SHORTCUTS_UI.hint }),
+    ];
     for (const d of SHORTCUTS) {
       if (!d.ported) continue;
       const binding = effective(d, settings.shortcuts);
@@ -1378,12 +1394,12 @@ function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
       keycap.addEventListener("click", () => record(d.id, binding, keycap));
       const sw = toggle(binding.enabled, (on) => store(d.id, { keys: binding.keys, enabled: on }));
       const tag = binding.enabled ? tagFor(d.id, dups) : null;
-      list.append(h("div", { class: binding.enabled ? "row shortcut" : "row shortcut off" },
-        sw,
-        h("span", { class: "shortcut-name", text: t(SHORTCUT_TEXT[d.id]) }),
+      const trailing = h("div", { style: "display:flex;align-items:center;gap:10px" },
         ...(tag ? [tag] : []),
+        sw,
         keycap,
-      ));
+      );
+      rows.push(divider(), row(t(SHORTCUT_TEXT[d.id]), null, trailing));
     }
 
     clear(blockedNote);
@@ -1411,26 +1427,30 @@ function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
     } else if (report?.blocked) {
       blockedNote.append(h("div", { class: "notice warn", text: SHORTCUTS_UI.noDisplay }));
     }
+
+    rows.push(
+      blockedNote,
+      feedback,
+      divider(),
+      row(SHORTCUTS_UI.reset, null, reset),
+    );
+    globalCardBody.append(...rows);
   }
 
-  const islandList = h("div", { class: "shortcut-list" });
-  for (const row of ISLAND_SHORTCUTS) {
-    islandList.append(h("div", { class: "row shortcut" },
-      h("span", { class: "shortcut-name", text: t(row.description) }),
-      h("span", { class: "keycap static", text: row.keys }),
-    ));
-  }
-
-  const reset = h("button", {
-    text: SHORTCUTS_UI.reset,
-    onclick: () => {
-      stopRecording?.();
-      settings.shortcuts = {};
-      clear(feedback);
-      void save();
-      draw();
-    },
+  const islandRows: HTMLElement[] = [];
+  ISLAND_SHORTCUTS.forEach((r, idx) => {
+    if (idx > 0) islandRows.push(divider());
+    islandRows.push(row(t(r.description), null, h("span", { class: "keycap static", text: r.keys })));
   });
+  const islandCard = anchor("shortcuts.island", card(...islandRows));
+
+  const globalCard = anchor("shortcuts.global", card(globalCardBody));
+  container.append(
+    label(SHORTCUTS_UI.global),
+    globalCard,
+    label(SHORTCUTS_UI.island),
+    islandCard,
+  );
 
   // The events are listened to once (see main); only the section on screen redraws.
   shortcutsListener = {
@@ -1444,19 +1464,7 @@ function shortcutsSection(initial: ShortcutsReport | null): HTMLElement {
   };
 
   draw();
-  return h(
-    "section",
-    {},
-    h("h2", {}, h("span", { text: SHORTCUTS_UI.title })),
-    h("div", { class: "hint", text: SHORTCUTS_UI.hint }),
-    h("div", { class: "subhead", text: SHORTCUTS_UI.global }),
-    list,
-    blockedNote,
-    feedback,
-    h("div", { class: "row" }, reset),
-    h("div", { class: "subhead", text: SHORTCUTS_UI.island }),
-    islandList,
-  );
+  return [container];
 }
 
 /** Settings → General → Weekly recap. The prefs live with the history in Rust. */
@@ -1468,7 +1476,7 @@ function recapRows(): HTMLElement[] {
     cleared: t("History cleared."),
     about: t("Counts and project names only — never commands, files or prompts. Kept on this computer for 12 weeks."),
   };
-  const feedback = h("span", { class: "hint" });
+  const feedback = h("span", { class: "hub-note", style: "color:var(--hub-accent)" });
   const sw = toggle(true, (v) => { void Bridge.recapSetEnabled(v); });
   void Bridge.recapPrefs().then((prefs) => {
     if (prefs) sw.classList.toggle("on", prefs.enabled);
@@ -1487,19 +1495,10 @@ function recapRows(): HTMLElement[] {
     },
   }) as HTMLButtonElement;
   return [
-    h("div", { class: "row" },
-      h("label", { text: T.label }),
-      sw,
-      h("span", { class: "hint", text: T.keep }),
-    ),
-    h("div", { class: "row" },
-      h("label", {}),
-      clearBtn,
-      feedback,
-    ),
-    h("div", { class: "row" },
-      h("label", {}),
-      h("span", { class: "hint", style: "flex:1 1 0;min-width:0", text: T.about }),
+    row(
+      T.label,
+      `${T.keep}. ${T.about}`,
+      h("div", { style: "display:flex;align-items:center;gap:10px" }, feedback, clearBtn, sw),
     ),
   ];
 }
@@ -1607,18 +1606,18 @@ async function render() {
   shortcutsListener = null;
   clear(root);
   const sections: Partial<Record<PageId, () => HTMLElement[]>> = {
-    general: () => [generalSection()],
-    pills: () => [activePillsSection(connected)],
-    agents: () => [claudeSection(status), agentsSection(agents), planSection(status)],
-    chat: () => [subscriptionsSection(), apiSection(hasKey, claudeRelay), chatProvidersSection(chatKeys, keyChanged), localSection(customKey)],
-    integrations: () => [integrationsSection(present), marketsSection(), portfolioSection(), ...whatsappSections()],
-    phone: () => [phoneSection(settings.phoneLink ?? false, toggle, settings)],
-    shortcuts: () => [shortcutsSection(shortcutReport)],
+    general: () => generalSection(),
+    pills: () => activePillsSection(connected),
+    agents: () => [...claudeSection(status), ...agentsSection(agents), ...planSection(status)],
+    chat: () => [...subscriptionsSection(), ...apiSection(hasKey, claudeRelay), ...chatProvidersSection(chatKeys, keyChanged), ...localSection(customKey)],
+    integrations: () => [...integrationsSection(present), ...marketsSection(), ...portfolioSection(), ...whatsappSections()],
+    phone: () => phoneSection(settings.phoneLink ?? false, toggle, settings),
+    shortcuts: () => shortcutsSection(shortcutReport),
   };
   root.append(...(sections[notchPage]?.() ?? []));
   if (notchPage === "general") {
     root.append(h("div", {
-      class: "hint",
+      class: "hub-note",
       text: t("No telemetry. Network requests only go to the services you configure yourself."),
     }));
   }

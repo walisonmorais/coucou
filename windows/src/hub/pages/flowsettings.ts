@@ -5,8 +5,8 @@
 import { h, clear } from "../../views/dom";
 import { t } from "../../i18n/i18n";
 import { onEvent } from "../../core/bridge";
-import { FlowBridge, flowKeyId, type Edge, type FlowKey, type ModelsStatus } from "../../core/flow";
-import { comboFromKeys } from "../keys";
+import { FlowBridge, flowKeyId, type Edge, type FlowKey, type FlowPrefs, type ModelsStatus } from "../../core/flow";
+import { comboFromKeys, MODIFIERS } from "../keys";
 import type { HubContext } from "../shell";
 import { pageSave } from "../save";
 import { anchor, button, card, divider, keyKeycap, keycap, keyLabel, label, number, row, segmented, select, toggle } from "../ui";
@@ -72,34 +72,22 @@ export async function flowSettingsPage(page: HTMLElement, ctx: HubContext) {
   page.append(ctx.hero("flowsettings", t("Settings"), null));
 
   // ── Keys ──
-  const keys: [FlowKey, string][] = [
-    ["right_ctrl", t("Right {0}", { 0: "Ctrl" })],
-    ["right_alt", t("Right {0}", { 0: "Alt" })],
-    ["right_shift", t("Right {0}", { 0: "Shift" })],
-    ["left_ctrl", t("Left {0}", { 0: "Ctrl" })],
-    ["left_alt", t("Left {0}", { 0: "Alt" })],
-    ["left_shift", t("Left {0}", { 0: "Shift" })],
-    ["left_ctrl_super", status.platform === "windows" ? "Ctrl + Win" : "Ctrl + Super"],
-    ["custom", t("A shortcut of your own…")],
-  ];
-  // A shortcut of one's own: its keys, and the button that records new ones.
-  const recordRow = prefs.key === "custom" && status.keys !== "wayland"
-    ? [divider(), row(t("Your shortcut"), t("Hold the keys together to dictate. Its letter no longer reaches the app in front while you hold them."),
-      shortcutRecorder(prefs.keyCombo, status.platform, (combo) => void ctx.setPrefs((p) => {
-        p.key = "custom";
-        p.keyCombo = combo;
-      }).then(() => ctx.navigate("flowsettings"))))]
-    : [];
   const edges: [Edge, string][] = [["bottom", t("Bottom")], ["bottom-left", t("Bottom-left")], ["bottom-right", t("Bottom-right")], ["left", t("Left")], ["right", t("Right")]];
   page.append(label(t("Keys")));
+  const holdDetail = prefs.key === "right_alt"
+    ? t("On a keyboard with AltGr, the right Alt types characters: pick another key.")
+    : (prefs.key === "custom" && prefs.keyCombo?.some((k) => !MODIFIERS.includes(k)))
+      ? t("Hold the keys together to dictate. Its letter no longer reaches the app in front while you hold them.")
+      : null;
   const keysCard = card(
     row(t("Hold a key to dictate anywhere"), null, toggle(prefs.enabled, (on) => void ctx.setPrefs((p) => (p.enabled = on)))),
     divider(),
     status.keys === "wayland"
       ? row(t("Hold to dictate"), null, keyKeycap("wayland", status.platform))
-      : row(t("Hold to dictate"), prefs.key === "right_alt" ? t("On a keyboard with AltGr, the right Alt types characters: pick another key.") : null,
-        select(keys, prefs.key, (key) => void ctx.setPrefs((p) => (p.key = key)).then(() => ctx.navigate("flowsettings")))),
-    ...recordRow,
+      : row(t("Hold to dictate"), holdDetail, dictationKeyControl(prefs, status.platform, (key, combo) => void ctx.setPrefs((p) => {
+          p.key = key;
+          p.keyCombo = combo;
+        }).then(() => ctx.navigate("flowsettings")))),
     divider(),
     // Redrawn: the pill's own rows below follow this switch.
     row(t("Show in Mochi's pill"), t("When the island is the floating pill, the dictation, a call being recorded and their messages show in it, next to Mochi, instead of a pill of their own."), toggle(prefs.inIsland, (on) => void ctx.setPrefs((p) => (p.inIsland = on)).then(() => ctx.navigate("flowsettings")))),
@@ -229,50 +217,110 @@ export async function flowSettingsPage(page: HTMLElement, ctx: HubContext) {
   page.append(anchor("flow.privacy", privacy));
 }
 
+/** Maps recorded keys to either standard FlowKey variants or "custom" with keyCombo. */
+export function mapComboToFlowKey(combo: string[]): { key: FlowKey; combo: string[] } {
+  if (combo.length === 1) {
+    switch (combo[0]) {
+      case "ControlRight":
+        return { key: "right_ctrl", combo: ["ControlRight"] };
+      case "AltRight":
+        return { key: "right_alt", combo: ["AltRight"] };
+      case "ShiftRight":
+        return { key: "right_shift", combo: ["ShiftRight"] };
+      case "ControlLeft":
+        return { key: "left_ctrl", combo: ["ControlLeft"] };
+      case "AltLeft":
+        return { key: "left_alt", combo: ["AltLeft"] };
+      case "ShiftLeft":
+        return { key: "left_shift", combo: ["ShiftLeft"] };
+    }
+  } else if (combo.length === 2 && combo.includes("ControlLeft") && (combo.includes("MetaLeft") || combo.includes("MetaRight"))) {
+    return { key: "left_ctrl_super", combo: ["ControlLeft", "MetaLeft"] };
+  }
+  return { key: "custom", combo };
+}
+
 /**
- * The keys of a shortcut of one's own, and "Record": press the keys together
- * (Alt + Shift + F, Left Ctrl…), let go, and they are kept. Esc cancels.
+ * Interactive button to record any key or shortcut for dictation.
+ * Displays the current key (e.g. "Ctrl da direita", "F8", "Caps Lock", "Alt + Shift + D").
+ * Clicking it starts recording: press whatever key you want, and Esc cancels.
  */
-function shortcutRecorder(combo: string[], platform: "windows" | "linux", onDone: (combo: string[]) => void): HTMLElement {
-  const cap = keycap(combo.length ? keyLabel(`custom:${combo.join("+")}`, platform) : "—");
-  const record = button(t("Record"), () => start(), "", true);
-  const el = h("div", { style: "display:flex;align-items:center;gap:8px" }, cap, record);
+function dictationKeyControl(
+  prefs: FlowPrefs,
+  platform: "windows" | "linux",
+  onDone: (key: FlowKey, combo: string[]) => void,
+): HTMLElement {
+  const currentLabel = keyLabel(flowKeyId(prefs), platform);
+  const cap = h("button", {
+    class: "hub-keycap-btn",
+    text: currentLabel,
+    title: prefs.key === "custom" ? t("A shortcut of your own…") : t("Record"),
+  }) as HTMLButtonElement;
+
+  const isDefault = prefs.key === "right_ctrl" && (!prefs.keyCombo || prefs.keyCombo.length === 0 || (prefs.keyCombo.length === 1 && prefs.keyCombo[0] === "ControlRight"));
+
+  const el = h("div", { style: "display:flex;align-items:center;gap:8px" }, cap);
+  if (!isDefault) {
+    const reset = button(t("Default"), () => onDone("right_ctrl", []), "", true);
+    reset.title = t("Right {0}", { 0: "Ctrl" });
+    el.append(reset);
+  }
+
   let held = new Set<string>();
   let seen: string[] = [];
+
   const stop = () => {
     window.removeEventListener("keydown", down, true);
     window.removeEventListener("keyup", up, true);
-    record.textContent = t("Record");
-    record.classList.remove("on");
+    window.removeEventListener("blur", stop, true);
+    cap.classList.remove("recording");
+    cap.textContent = keyLabel(flowKeyId(prefs), platform);
   };
+
   const down = (e: KeyboardEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (e.code === "Escape") {
       stop();
-      cap.textContent = combo.length ? keyLabel(`custom:${combo.join("+")}`, platform) : "—";
       return;
     }
     held.add(e.code);
     seen = comboFromKeys([...held]);
-    cap.textContent = seen.length ? keyLabel(`custom:${seen.join("+")}`, platform) : "…";
+    if (seen.length) {
+      cap.textContent = keyLabel(`custom:${seen.join("+")}`, platform);
+    }
   };
-  // Done once every key is up: what was held together is the shortcut.
+
   const up = (e: KeyboardEvent) => {
     e.preventDefault();
+    e.stopPropagation();
     held.delete(e.code);
     if (held.size > 0) return;
-    stop();
-    if (seen.length) onDone(seen);
+    window.removeEventListener("keydown", down, true);
+    window.removeEventListener("keyup", up, true);
+    window.removeEventListener("blur", stop, true);
+    cap.classList.remove("recording");
+    if (seen.length) {
+      const mapped = mapComboToFlowKey(seen);
+      onDone(mapped.key, mapped.combo);
+    } else {
+      cap.textContent = keyLabel(flowKeyId(prefs), platform);
+    }
   };
-  function start() {
+
+  cap.addEventListener("click", () => {
+    if (cap.classList.contains("recording")) {
+      stop();
+      return;
+    }
     held = new Set();
     seen = [];
+    cap.classList.add("recording");
     cap.textContent = t("Press the keys…");
-    record.textContent = t("Cancel");
-    record.classList.add("on");
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up, true);
-  }
+    window.addEventListener("blur", stop, true);
+  });
+
   return el;
 }

@@ -7,6 +7,7 @@ import { PROVIDERS, type ProviderDef } from "../core/providers";
 import type { Settings } from "../core/state";
 import { h } from "../views/dom";
 import { t } from "../i18n/i18n";
+import { anchor, card, divider, label, row } from "../hub/ui";
 
 type Toggle = (on: boolean, onChange: (v: boolean) => void) => HTMLElement;
 
@@ -16,7 +17,7 @@ type Toggle = (on: boolean, onChange: (v: boolean) => void) => HTMLElement;
  */
 const SHOW_RELAY_SETTINGS = false;
 
-export function phoneSection(on: boolean, makeToggle: Toggle, settings: Settings): HTMLElement {
+export function phoneSection(on: boolean, makeToggle: Toggle, settings: Settings): HTMLElement[] {
   const detail = h("div", {});
   const note = h("div", { class: "hint" });
   /** Where the pairing code is drawn, so showing it never hides the switches below. */
@@ -76,9 +77,10 @@ export function phoneSection(on: boolean, makeToggle: Toggle, settings: Settings
   };
 
   /** Kept up to date while the window is open and the link is on; nothing runs otherwise. */
+  let phoneCard: HTMLElement;
   const clients = h("div", { class: "hint" });
   const watch = window.setInterval(() => {
-    if (!section.isConnected) return window.clearInterval(watch);
+    if (phoneCard && !phoneCard.isConnected) return window.clearInterval(watch);
     if (document.visibilityState !== "visible" || !clients.isConnected) return;
     void Bridge.phoneLinkStatus().then((s) => {
       if (s?.running) clients.textContent = t("Phones connected: {count}", { count: s.clients });
@@ -101,17 +103,17 @@ export function phoneSection(on: boolean, makeToggle: Toggle, settings: Settings
 
   void Bridge.phoneLinkStatus().then(draw);
 
-  const section = h(
-    "section",
-    {},
-    h("h2", {}, h("span", { text: t("Android phone") })),
-    h("div", { class: "hint", text: t("Send your agents' sessions to Coucou for Android and answer permission requests from the phone. Off by default; it only listens on your local network.") }),
-    h("div", { class: "hint", text: t("Allow on the phone asks for the fingerprint or the screen lock. Deny does not.") }),
-    h("div", { class: "row" }, h("label", { text: t("Phone link") }), switchEl),
+  phoneCard = anchor("phone.android", card(
+    h("div", {
+      class: "hub-note",
+      text: `${t("Send your agents' sessions to Coucou for Android and answer permission requests from the phone. Off by default; it only listens on your local network.")}\n${t("Allow on the phone asks for the fingerprint or the screen lock. Deny does not.")}`,
+    }),
+    divider(),
+    row(t("Phone link"), null, switchEl),
     note,
     detail,
-  );
-  return section;
+  ));
+  return [label(t("Android phone")), phoneCard];
 }
 
 /** What the status line says about the relay. */

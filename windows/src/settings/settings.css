@@ -154,6 +154,9 @@ button {
   background: rgba(255, 255, 255, 0.09);
   color: var(--ink);
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.2;
   transition: background 0.14s, transform 0.08s;
 }
 

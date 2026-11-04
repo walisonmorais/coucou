@@ -75,9 +75,20 @@ export function divider(): HTMLElement {
   return h("div", { class: "hub-divider" });
 }
 
-export function row(title: string, detail: string | null, ...trailing: (HTMLElement | null)[]): HTMLElement {
-  const text = h("div", { class: "text" }, h("div", { class: "title", text: title }));
-  if (detail) text.append(h("div", { class: "detail", text: detail }));
+export function row(
+  title: string | HTMLElement,
+  detail: string | null | HTMLElement = null,
+  ...trailing: (HTMLElement | null | false)[]
+): HTMLElement {
+  const titleEl = typeof title === "string" ? h("div", { class: "title", text: title }) : h("div", { class: "title" }, title);
+  const text = h("div", { class: "text" }, titleEl);
+  if (detail) {
+    if (typeof detail === "string") {
+      text.append(h("div", { class: "detail", text: detail }));
+    } else {
+      text.append(detail);
+    }
+  }
   const el = h("div", { class: "hub-row" }, text);
   for (const t of trailing) if (t) el.append(t);
   return el;

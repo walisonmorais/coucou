@@ -3,7 +3,7 @@
 
 export const MAX_COMBO = 4;
 
-const MODIFIERS = ["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"];
+export const MODIFIERS = ["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"];
 const OTHERS = ["Space", "Backquote", "Insert", "Pause", "ScrollLock", "CapsLock", "ContextMenu"];
 
 export function knownCode(code: string): boolean {

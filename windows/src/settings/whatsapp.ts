@@ -10,6 +10,7 @@ import {
 } from "../core/whatsapp";
 import { h } from "../views/dom";
 import { t } from "../i18n/i18n";
+import { card, divider, label, row } from "../hub/ui";
 
 type Toggle = (on: boolean, onChange: (v: boolean) => void) => HTMLElement;
 
@@ -25,7 +26,7 @@ export interface WhatsAppSettingsHost {
 
 const hintStyle = (color: string) => `color:${color}`;
 
-export function whatsappSection(host: WhatsAppSettingsHost): HTMLElement {
+export function whatsappSection(host: WhatsAppSettingsHost): HTMLElement[] {
   let view: WaSettingsView | null = null;
   let showAdvanced = false;
   /** The advanced fields are filled from Rust once, then left to the user while they type. */
@@ -296,12 +297,14 @@ export function whatsappSection(host: WhatsAppSettingsHost): HTMLElement {
     advanced,
   );
 
-  const section = h(
-    "section",
-    {},
-    h("h2", {}, h("i", { class: "dot", style: `background:${WHATSAPP_GREEN}` }), h("span", { text: t("WhatsApp (experimental)") })),
-    h("div", { class: "hint", style: hintStyle("#F5B83D"), text: t("Unofficial integration: it goes through a gateway you run on this computer. Use it on your own account only. WhatsApp may restrict accounts that abuse it.") }),
-    h("div", { class: "row" }, h("label", { text: t("Show my WhatsApp messages") }), enableSwitch),
+  const titleEl = h("div", { style: "display:flex;align-items:center;gap:8px" },
+    h("i", { class: "dot", style: `background:${WHATSAPP_GREEN}` }),
+    h("span", { text: t("Show my WhatsApp messages") }),
+  );
+  const waCard = card(
+    h("div", { class: "hub-note", style: hintStyle("#F5B83D"), text: t("Unofficial integration: it goes through a gateway you run on this computer. Use it on your own account only. WhatsApp may restrict accounts that abuse it.") }),
+    divider(),
+    row(titleEl, null, enableSwitch),
     body,
   );
   body.style.display = "none";
@@ -316,7 +319,7 @@ export function whatsappSection(host: WhatsAppSettingsHost): HTMLElement {
   let off: (() => void) | null = null;
   void onEvent<WaSettingsView>("whatsapp-settings", (v) => {
     // A section drawn again (another page, a language change) leaves this one behind.
-    if (!section.isConnected && view) {
+    if (!waCard.isConnected && view) {
       off?.();
       return;
     }
@@ -324,5 +327,5 @@ export function whatsappSection(host: WhatsAppSettingsHost): HTMLElement {
   }).then((unlisten) => {
     off = unlisten;
   });
-  return section;
+  return [label(t("WhatsApp (experimental)")), waCard];
 }

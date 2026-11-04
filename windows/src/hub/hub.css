@@ -442,6 +442,10 @@ body.hub-window {
   min-height: 30px;
 }
 
+.hub-row > :not(.text) {
+  flex-shrink: 0;
+}
+
 .hub-row .text {
   flex: 1 1 auto;
   display: flex;
@@ -484,12 +488,55 @@ body.hub-window {
   white-space: nowrap;
 }
 
+button.hub-keycap-btn {
+  font: 600 12.5px var(--font);
+  min-width: 120px;
+  height: 32px;
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  background: var(--hub-field);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--hub-text);
+  cursor: pointer;
+  white-space: nowrap;
+  outline: none;
+  transition: all 0.15s ease;
+}
+
+button.hub-keycap-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+button.hub-keycap-btn.recording {
+  border-color: var(--hub-accent, #fb923c);
+  color: var(--hub-accent, #fb923c);
+  background: rgba(251, 146, 60, 0.14);
+  box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.25);
+  animation: hub-keycap-pulse 1.2s infinite;
+}
+
+@keyframes hub-keycap-pulse {
+  0% { opacity: 1; }
+  50% { opacity: 0.65; }
+  100% { opacity: 1; }
+}
+
 button.hub-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border-radius: 10px;
   padding: 8px 14px;
   font: 600 12.5px var(--font);
   background: rgba(255, 255, 255, 0.09);
   color: var(--hub-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.2;
 }
 
 button.hub-btn.primary {
@@ -555,6 +602,73 @@ button.hub-icon svg {
   resize: vertical;
   min-height: 80px;
   width: 100%;
+}
+
+.hub-card select:not(.hub-select) {
+  font: 400 13px var(--font);
+  color: var(--hub-text);
+  background: var(--hub-field);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  padding: 6px 11px;
+  outline: none;
+}
+
+.hub-card select:focus {
+  border-color: rgba(251, 146, 60, 0.6);
+}
+
+.hub-card input[type="text"]:not(.hub-input),
+.hub-card input[type="password"]:not(.hub-input),
+.hub-card input[type="number"]:not(.hub-input) {
+  font: 400 13px var(--font);
+  color: var(--hub-text);
+  background: var(--hub-field);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  padding: 6px 11px;
+  outline: none;
+}
+
+.hub-card input[type="text"]:focus,
+.hub-card input[type="password"]:focus,
+.hub-card input[type="number"]:focus {
+  border-color: rgba(251, 146, 60, 0.6);
+}
+
+.hub-card button:not(.switch):not(.keycap):not(.pos-cell):not(.hub-btn):not(.hub-icon):not(.hub-keycap-btn):not(.swatch) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  padding: 7px 14px;
+  font: 600 12.5px var(--font);
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--hub-text);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.2;
+  transition: background 0.12s ease;
+}
+
+.hub-card button:not(.switch):not(.keycap):not(.pos-cell):not(.hub-btn):not(.hub-icon):not(.hub-keycap-btn):not(.swatch):hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.hub-card button.primary:not(.hub-btn) {
+  background: var(--hub-accent);
+  color: var(--hub-on-accent);
+}
+
+.hub-card button.primary:not(.hub-btn):hover:not(:disabled) {
+  background: #fdab63;
+}
+
+.hub-card button.danger:not(.hub-btn) {
+  background: rgba(255, 69, 58, 0.14);
+  color: #ff8a80;
 }
 
 .hub-segmented {
