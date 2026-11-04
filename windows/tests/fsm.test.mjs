@@ -400,3 +400,28 @@ test("open on hover: an island opened by an alert keeps the normal delay", () =>
   seconds(2);
   assert.equal(fsm.state, "petit");
 });
+
+test("a dictation brings the hidden island out and keeps it while it lasts", () => {
+  fsm.hold(true);
+  assert.equal(fsm.state, "petit");
+  fsm.mouseLeft();
+  seconds(120);
+  assert.equal(fsm.state, "petit");
+  fsm.hold(false);
+  seconds(2.4);
+  assert.equal(fsm.state, "petit");
+  seconds(0.1);
+  assert.equal(fsm.state, "hidden");
+});
+
+test("a dictation over an island already out leaves it to its usual fold", () => {
+  fsm.reveal();
+  fsm.hold(true);
+  seconds(120);
+  assert.equal(fsm.state, "petit");
+  fsm.hold(false);
+  seconds(59);
+  assert.equal(fsm.state, "petit");
+  seconds(1);
+  assert.equal(fsm.state, "hidden");
+});

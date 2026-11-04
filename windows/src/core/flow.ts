@@ -44,6 +44,8 @@ export interface FlowPrefs {
   edge: Edge;
   /** Keep the resting pill on screen while dictation is on; off, it shows only while it has something to show. */
   showPill: boolean;
+  /** While the island is the floating pill, show the dictation in it, next to Mochi (on by default). */
+  inIsland: boolean;
   mic: string;
   keepDays: number;
   cleanup: boolean;
@@ -203,6 +205,8 @@ export interface PillState {
   enabled: boolean;
   /** « OK Coucou » is talking with you. */
   voice: VoiceView | null;
+  /** The island's pill shows the dictation; this pill shows only for « OK Coucou ». */
+  inIsland: boolean;
 }
 
 export interface VoiceView {

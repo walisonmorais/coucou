@@ -239,6 +239,195 @@ body {
   transition: opacity 0.25s ease-in-out;
 }
 
+/* The dictation in the compact island (island/dictation.ts), where the clock
+   sits: the dots of the voice, the hands-free buttons, a call's clock, a
+   message. Drawn like the dictation pill's. */
+#island-dictation {
+  position: absolute;
+  left: 50px;
+  right: 56px;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: rgba(245, 246, 248, 0.92);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease-in-out;
+  z-index: 3;
+}
+
+#island-dictation.on {
+  opacity: 1;
+}
+
+#island-dictation .row {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  min-width: 0;
+}
+
+/* The island turned dictation pill: what the dictation shows right after
+   Mochi; the date, the agents and the plan step aside until it ends. */
+#island.dictating #island-dictation {
+  left: 42px;
+  right: 14px;
+  justify-content: flex-start;
+}
+
+#island.dictating #mini-grid,
+#island.dictating #compact-plan,
+#island.dictating #island-clock {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+#island-dictation.on button,
+#island-dictation.on.act {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+#island-dictation .bars {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 20px;
+}
+
+#island-dictation .bars i {
+  width: 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: #f5f6f8;
+}
+
+#island-dictation.thinking .bars i {
+  background: rgba(245, 246, 248, 0.55);
+}
+
+#island-dictation .text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+#island-dictation .icon svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: #e8e9ec;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#island-dictation.act .text {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#island-dictation .dbtn {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+#island-dictation .dbtn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+#island-dictation .dbtn.filled {
+  background: #f5f6f8;
+}
+
+#island-dictation .dbtn svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: #f5f6f8;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#island-dictation .dbtn.filled svg {
+  stroke: #0b0b0c;
+}
+
+#island-dictation .rec {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff453a;
+  animation: island-rec 1.6s ease-in-out infinite;
+}
+
+@keyframes island-rec {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+#island-dictation .stop {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+#island-dictation .stop i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: #ff453a;
+}
+
+/* Standing at a side: the dots lie across, one under another. */
+#island.vertical #island-dictation {
+  left: 0;
+  right: 0;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+}
+
+#island.vertical #island-dictation .row {
+  flex-direction: column;
+  gap: 4px;
+}
+
+#island.vertical #island-dictation .bars {
+  flex-direction: column;
+  height: auto;
+  gap: 2px;
+}
+
+/* No room for words or buttons there: the key and Esc still finish and cancel. */
+#island.vertical #island-dictation .text,
+#island.vertical #island-dictation .dbtn,
+#island.vertical #island-dictation .stop {
+  display: none;
+}
+
 /* The closed island's one line (core/closed.ts): the time, the plan, the song. */
 #island-closed {
   position: absolute;

@@ -52,6 +52,8 @@ export class IslandStateMachine {
 
   private homeDelay = 15;
   private byHover = false;
+  private held = false;
+  private heldReveal = false;
   private petitHide: number | null = null;
   private homeCollapse: number | null = null;
   private greetCollapse: number | null = null;
@@ -127,6 +129,29 @@ export class IslandStateMachine {
   }
 
   /**
+   * Something shows in the compact island for a while (a dictation, a call
+   * being recorded): it peeks from hidden and doesn't fold meanwhile. Once it
+   * ends, an island it brought out folds again soon after.
+   */
+  hold(on: boolean) {
+    if (on === this.held) return;
+    this.held = on;
+    if (on) {
+      if (this.state === "hidden") {
+        this.cancelTimers();
+        this.heldReveal = true;
+        this.transition("petit");
+      }
+      return;
+    }
+    if (this.state === "petit") this.schedulePetitHide(this.heldReveal ? this.heldFoldDelay : this.petitToHiddenDelay);
+    this.heldReveal = false;
+  }
+
+  /** How soon an island brought out by `hold` folds once it ends, seconds. */
+  heldFoldDelay = 2.5;
+
+  /**
    * The user clicked inside the island: a hover-opened island now stays like
    * any open island (normal auto-close) instead of folding once the pointer leaves.
    */
@@ -159,15 +184,15 @@ export class IslandStateMachine {
 
   // ── Timers ──────────────────────────────────────────────────────────────────
 
-  private schedulePetitHide() {
+  private schedulePetitHide(seconds = this.petitToHiddenDelay) {
     this.clear("petitHide");
     // A card folded away while it waits for an answer keeps the compact island
     // on screen, so it can be reopened (isHeldOpen on macOS).
     if (this.pinned) return;
     this.petitHide = window.setTimeout(() => {
       this.petitHide = null;
-      if (this.state === "petit" && !this.pinned) this.transition("hidden");
-    }, this.petitToHiddenDelay * 1000);
+      if (this.state === "petit" && !this.pinned && !this.held) this.transition("hidden");
+    }, seconds * 1000);
   }
 
   private scheduleHomeCollapse() {

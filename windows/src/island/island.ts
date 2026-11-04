@@ -13,7 +13,7 @@ import {
   CLOSED_BOT_D, CLOSED_H, closedContent, closedWidth, type ClosedContent,
 } from "../core/closed";
 import {
-  EXPANDED_CORNER, EXPANDED_W, NOTCH_W, PANEL_H, PANEL_W,
+  EXPANDED_CORNER, EXPANDED_W, NOTCH_H, NOTCH_W, PANEL_H, PANEL_W,
   ROUNDED_CORNER, VIEW_LAYOUTS, botGlowColor, botGlowOpacity, botPosition, chatPromptHeight,
   islandSize,
   QUESTION_PICKER_H,
@@ -34,6 +34,8 @@ import { claudeCompactPillVisible, closePlanCard, openPlanColor, planCardOpen } 
 import { buildHeader, buildViews, type ViewActions, type ViewHost } from "../views/views";
 import { h } from "../views/dom";
 import { IslandStateMachine } from "./fsm";
+import { DICTATION_BOT_CX, IslandDictation, dictationIslandWidth, dictationLook, type DictationLook } from "./dictation";
+import { FlowBridge, type PillState } from "../core/flow";
 import { refreshHookPills } from "./integrations";
 import { restoreAlertFocus } from "./hooks";
 import { DesktopLink } from "./desktop";
@@ -136,6 +138,11 @@ export class Island {
   private moveArmed = false;
   /** The compact Claude plan gauge shows (the standing pill makes room for it). */
   private planShown = false;
+  /** The dictation, drawn in the compact island when Dictation settings say so. */
+  private readonly dictation = new IslandDictation();
+  private dictationLook: DictationLook | null = null;
+  /** The island's width while it is the dictation pill; 0 while it isn't. */
+  private dictationW = 0;
   private moveArmTimer: number | null = null;
 
   // Bot hover → love (IslandWindowController.botHoverIn)
@@ -393,6 +400,7 @@ export class Island {
       this.miniGrid,
       this.compactPlan,
       this.clockEl,
+      this.dictation.el,
       this.closedEl,
       this.countdown,
     );
@@ -565,6 +573,27 @@ export class Island {
 
   reveal() {
     this.fsm.reveal();
+  }
+
+  /**
+   * The dictation changed (`pill-state`). Shown in the island's pill, it
+   * brings the compact island out without a sound and keeps it while it lasts.
+   */
+  private setDictation(s: PillState) {
+    const look = dictationLook(s);
+    const was = this.dictationLook != null;
+    this.dictationLook = look;
+    if (look != null && !was) {
+      this.silentReveal = true;
+      this.fsm.hold(true);
+      this.silentReveal = false;
+    } else if (look == null && was) {
+      this.fsm.hold(false);
+      // The pointer rests on it: it stays, as after any peek.
+      if (this.wasInIsland) this.fsm.mouseEntered();
+    }
+    this.updateClock();
+    this.syncCompactPlan();
   }
 
   /** Music started playing: the compact island, without the peek sound (musicReveal). */
@@ -821,6 +850,10 @@ export class Island {
     if (State.mode === "compact" && this.standing) {
       return { w: V_PILL_W, h: V_PILL_H, r: V_PILL_W / 2 };
     }
+    // The island turned dictation pill.
+    if (State.mode === "compact" && this.dictationW > 0) {
+      return { w: this.dictationW, h: NOTCH_H, r: pillRadius(this.floating, NOTCH_H, ROUNDED_CORNER) };
+    }
     const picker = State.view === "question" && !!State.pendingApproval?.questions;
     if (this.inColumn) {
       const { w, h } = columnSize(State.view, State.chatHistory.length, picker);
@@ -926,6 +959,8 @@ export class Island {
     // Standing, the date, the time and the plan sit centred between Mochi and the grid.
     const middle = standingMiddle(hh, State.settings.showClock, this.planShown);
     this.clockEl.style.top = standing ? `${middle.clock}px` : "";
+    this.dictation.el.style.height = this.clockEl.style.height;
+    this.dictation.el.style.top = this.clockEl.style.top;
     this.compactPlan.style.top = standing ? `${middle.plan}px` : "";
     this.greetingCanvas.style.left = `${(w - EXPANDED_W) / 2}px`;
     this.uploadCanvas.el.style.left = `${(w - EXPANDED_W) / 2}px`;
@@ -1120,6 +1155,11 @@ export class Island {
       });
       void onEvent<IslandLayout>("island-layout", (l) => this.setLayout(l));
       void onEvent<null>("island-moved", () => this.islandMoved());
+      void onEvent<PillState>("pill-state", (s) => this.setDictation(s));
+      void onEvent<number[]>("pill-bands", (b) => this.dictation.setBands(b));
+      void FlowBridge.pillState().then((s) => {
+        if (s) this.setDictation(s);
+      });
     }
 
     // No browser menu over Mochi: his right-click is the wardrobe. Everywhere
@@ -1410,6 +1450,8 @@ export class Island {
     if (this.inColumn) p = { ...columnBot(this.width.value), opacity: 1 };
     // The standing compact pill: Mochi at its top.
     if (State.mode === "compact" && this.standing) p = { ...standingBot(this.width.value), opacity: 1 };
+    // The dictation pill: Mochi at its start, as in the dictation's own pill.
+    if (State.mode === "compact" && this.dictationW > 0) p = { ...p, cx: DICTATION_BOT_CX };
     // The closed island with Mochi in it, as on a Mac without a notch.
     if (State.mode === "hidden" && this.closedStyle === "mochi") {
       p = { cx: this.width.value / 2, cy: this.height.value / 2, diameter: CLOSED_BOT_D, opacity: 1 };
@@ -1608,11 +1650,20 @@ export class Island {
       }
     }
 
-    // Compact Claude plan indicator
+    this.updateClock();
+    this.syncCompactPlan();
+
+    syncMiniBotStates(State.tasks);
+    this.engine.setState(State.effectiveState);
+  }
+
+  /** The Claude plan's gauge in the compact island; it steps aside while the dictation shows. */
+  private syncCompactPlan() {
     const showPlan = claudeCompactPillVisible();
     this.planShown = showPlan;
-    this.compactPlan.style.opacity = showPlan ? "1" : "0";
-    this.compactPlan.style.pointerEvents = showPlan ? "auto" : "none";
+    const visible = showPlan && !this.dictation.on;
+    this.compactPlan.style.opacity = visible ? "1" : "0";
+    this.compactPlan.style.pointerEvents = visible ? "auto" : "none";
     if (showPlan) {
       const others = State.otherTasks.slice(0, 4);
       this.compactPlan.style.right = others.length > 0 ? "58px" : "20px";
@@ -1621,17 +1672,23 @@ export class Island {
       this.compactPlan.style.setProperty("--plan", color);
       this.compactPlanLabel.textContent = pct != null ? `${Math.round(pct)}%` : "—";
     }
-
-    this.updateClock();
-
-    syncMiniBotStates(State.tasks);
-    this.engine.setState(State.effectiveState);
   }
 
   /** The clock sits in the middle of the compact island, where the notch is on a Mac. */
   private updateClock() {
     this.updateClosed();
-    const on = State.mode === "compact" && State.settings.showClock;
+    this.dictation.render(this.dictationLook, State.mode === "compact", language());
+    // Lying down, the compact island turns into the dictation pill: Mochi and
+    // what the dictation shows, nothing else, as wide as that.
+    const dw = this.dictation.on && !this.standing ? dictationIslandWidth(this.dictation.contentWidth()) : 0;
+    if (dw !== this.dictationW) {
+      const narrower = dw > 0 && (this.dictationW === 0 || dw < this.dictationW);
+      this.dictationW = dw;
+      this.islandEl.classList.toggle("dictating", dw > 0);
+      this.animateGeometry(narrower);
+    }
+    // The dictation takes the clock's place while it shows.
+    const on = State.mode === "compact" && State.settings.showClock && !this.dictation.on;
     this.clockEl.style.opacity = on ? "1" : "0";
     if (!on) return;
     const now = new Date();

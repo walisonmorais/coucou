@@ -92,6 +92,9 @@ pub struct Prefs {
     /// Keep the resting pill on screen while dictation is on. Off: it shows only while
     /// there is something to show: a dictation, a call being recorded, an answer.
     pub show_pill: bool,
+    /// While the island is the floating pill, show the dictation in it, next to Mochi,
+    /// instead of a pill of its own. On unless the user turns it off.
+    pub in_island: bool,
     /// The microphone by name; empty is the system's default.
     pub mic: String,
     /// Days the history is kept: 0 = not kept, -1 = forever.
@@ -123,6 +126,7 @@ impl Default for Prefs {
             key_combo: Vec::new(),
             edge: Edge::Bottom,
             show_pill: true,
+            in_island: true,
             mic: String::new(),
             keep_days: 30,
             cleanup: false,
@@ -627,5 +631,9 @@ mod tests {
         assert_eq!(p.key, FlowKey::RightAlt);
         assert_eq!(p.keep_days, 30);
         assert!(p.open_at_launch);
+        // The dictation goes into the floating pill unless turned off.
+        assert!(p.in_island);
+        let off: Prefs = serde_json::from_str(r#"{"inIsland":false}"#).unwrap();
+        assert!(!off.in_island);
     }
 }

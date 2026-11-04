@@ -43,6 +43,9 @@ pub struct PillState {
     pub hide_resting: bool,
     /// « OK Coucou » is talking with you.
     pub voice: Option<crate::voice::VoiceView>,
+    /// The island's pill shows the dictation, the call and the messages: this
+    /// window stays away, but for « OK Coucou », which speaks from it.
+    pub in_island: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -157,6 +160,11 @@ pub fn dictating(app: &AppHandle) -> bool {
     get(app).is_some_and(|p| matches!(p.state.lock().unwrap().phase.as_str(), "listening" | "locked" | "thinking"))
 }
 
+/// The island's pill shows the dictation (Dictation settings).
+pub fn in_island(app: &AppHandle) -> bool {
+    get(app).is_some_and(|p| p.state.lock().unwrap().in_island)
+}
+
 pub fn get(app: &AppHandle) -> Option<Arc<Pill>> {
     app.try_state::<Arc<Pill>>().map(|s| s.inner().clone())
 }
@@ -233,6 +241,9 @@ pub fn edge_name(edge: Edge) -> &'static str {
 /// user keeps it off), or anything it has to show: a dictation, a call being recorded, a
 /// message, « OK Coucou » talking.
 fn is_visible(state: &PillState) -> bool {
+    if state.in_island {
+        return state.voice.is_some();
+    }
     (state.enabled && !state.hide_resting)
         || state.note_started_at.is_some()
         || state.announcement.is_some()
@@ -250,6 +261,8 @@ pub fn update(app: &AppHandle, change: impl FnOnce(&mut PillState)) {
         (s.clone(), s.edge != edge_before)
     };
     let _ = app.emit_to(LABEL, "pill-state", &state);
+    // The island draws the dictation itself when asked to, and hears that it stopped.
+    let _ = app.emit_to(crate::island::WINDOW_LABEL, "pill-state", &state);
     let visible = is_visible(&state);
     let was = pill.shown.swap(visible, Ordering::Relaxed);
     if visible && (!was || edge_changed) {
@@ -476,5 +489,15 @@ mod visibility_tests {
             announcement: Some(Announcement { id: 1, icon: "mic".into(), tint: "".into(), text: "x".into(), action: None, action_id: None }),
             ..hidden
         }));
+    }
+
+    #[test]
+    fn in_the_island_the_pill_shows_only_for_ok_coucou() {
+        let island = PillState { in_island: true, ..idle() };
+        assert!(!is_visible(&island));
+        assert!(!is_visible(&PillState { phase: "listening".into(), ..island.clone() }));
+        assert!(!is_visible(&PillState { note_started_at: Some(1), ..island.clone() }));
+        let voice = crate::voice::VoiceView::default();
+        assert!(is_visible(&PillState { voice: Some(voice), ..island }));
     }
 }

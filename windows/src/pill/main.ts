@@ -19,7 +19,7 @@ const RESTING_THICKNESS = 8;
 const OPEN_THICKNESS = 34;
 const BANDS = 9;
 
-let state: PillState = { phase: "idle", edge: "bottom", key: "right_ctrl", noteStartedAt: null, announcement: null, enabled: false, voice: null };
+let state: PillState = { phase: "idle", edge: "bottom", key: "right_ctrl", noteStartedAt: null, announcement: null, enabled: false, voice: null, inIsland: false };
 let platform: "windows" | "linux" = navigator.userAgent.includes("Windows") ? "windows" : "linux";
 let hovered = false;
 let tooltip: string | null = null;
@@ -494,7 +494,10 @@ async function main() {
   let revision = 0;
   const applyState = (s: PillState) => {
     state = s;
-    visible = s.enabled || s.noteStartedAt !== null || s.announcement !== null || s.voice !== null || s.phase !== "idle";
+    // In the island's pill, this one only speaks for « OK Coucou ».
+    visible = s.inIsland
+      ? s.voice !== null
+      : s.enabled || s.noteStartedAt !== null || s.announcement !== null || s.voice !== null || s.phase !== "idle";
     if (!visible) { hovered = false; tooltip = null; }
     if (s.phase === "listening") target.fill(0);
     render();

@@ -147,6 +147,8 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
         shortcuts::apply(&app, &settings.shortcuts);
     }
     tray::set_move_enabled(&app, island::floating_on(&settings));
+    // The dictation shows in the floating pill, or in a pill of its own.
+    flow::island_style_changed(&app);
     if i18n::set_picked(&settings.language) {
         language_changed(&app);
     }

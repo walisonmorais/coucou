@@ -117,6 +117,22 @@ fn is_terminal(id: &str) -> bool {
 
 // ── Setup, on and off ─────────────────────────────────────────────────────────
 
+/// The island's pill shows the dictation: while the island is the floating
+/// pill, unless the user turned it off (Dictation settings).
+fn island_pill(app: &AppHandle, prefs: &Prefs) -> bool {
+    prefs.in_island
+        && app.try_state::<crate::Shared>().is_some_and(|s| crate::island::floating_on(&s.settings.lock().unwrap()))
+}
+
+/// The island's style changed (Settings → General): the dictation follows it
+/// into the floating pill, or back to a pill of its own.
+pub fn island_style_changed(app: &AppHandle) {
+    let Some(flow) = app.try_state::<Arc<Flow>>() else { return };
+    let prefs = flow.store.lock().unwrap().prefs.clone();
+    let on = island_pill(app, &prefs);
+    pill::update(app, |s| s.in_island = on);
+}
+
 pub fn init(app: &AppHandle) {
     let flow = Arc::new(Flow { store: Mutex::new(Store::load()), running: Mutex::new(None), ready: tokio::sync::watch::channel(false).0 });
     app.manage(flow);
@@ -130,10 +146,12 @@ pub fn setup(app: &AppHandle) {
     pill::setup(app);
     let prefs = flow.store.lock().unwrap().prefs.clone();
     speech::performance::configure(prefs.speech_threads);
+    let in_island = island_pill(app, &prefs);
     pill::update(app, |s| {
         s.edge = pill::edge_name(prefs.edge).into();
         s.key = key_id(prefs.key, &prefs.key_combo);
         s.hide_resting = !prefs.show_pill;
+        s.in_island = in_island;
     });
     if prefs.enabled {
         enable(app, &flow);
@@ -306,6 +324,10 @@ fn run(app: AppHandle, flow: Arc<Flow>, rx: mpsc::Receiver<(KeyEvent, Instant)>)
         if let Some(l) = &listening {
             let levels = l.take.lock().unwrap().meter.levels;
             let _ = app.emit_to(pill::LABEL, "pill-bands", levels);
+            // Shown in the island's pill: its dots follow the voice there.
+            if pill::in_island(&app) {
+                let _ = app.emit_to(crate::island::WINDOW_LABEL, "pill-bands", levels);
+            }
             // The Coucou window's bands breathe with the voice while it is on screen.
             if crate::hub_is_shown() {
                 let _ = app.emit_to(crate::HUB_LABEL, "flow-bands", levels);
@@ -520,10 +542,12 @@ pub fn flow_set_prefs(app: AppHandle, flow: State<Arc<Flow>>, mut prefs: Prefs) 
         before
     };
     speech::performance::configure(prefs.speech_threads);
+    let in_island = island_pill(&app, &prefs);
     pill::update(&app, |s| {
         s.edge = pill::edge_name(prefs.edge).into();
         s.key = key_id(prefs.key, &prefs.key_combo);
         s.hide_resting = !prefs.show_pill;
+        s.in_island = in_island;
     });
     let restart = before.key != prefs.key || before.key_combo != prefs.key_combo;
     if before.enabled && (!prefs.enabled || restart) {

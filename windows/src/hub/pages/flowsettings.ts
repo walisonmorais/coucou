@@ -92,6 +92,8 @@ export async function flowSettingsPage(page: HTMLElement, ctx: HubContext) {
         select(keys, prefs.key, (key) => void ctx.setPrefs((p) => (p.key = key)).then(() => ctx.navigate("flowsettings")))),
     ...recordRow,
     divider(),
+    row(t("Show in Mochi's pill"), t("When the island is the floating pill, the dictation, a call being recorded and their messages show in it, next to Mochi, instead of a pill of their own."), toggle(prefs.inIsland, (on) => void ctx.setPrefs((p) => (p.inIsland = on)))),
+    divider(),
     row(t("Where the pill is"), null, segmented(edges, prefs.edge, (edge) => void ctx.setPrefs((p) => (p.edge = edge)))),
     divider(),
     row(t("Keep the pill on screen"), t("Off: it appears only while you dictate, record a call or Mochi answers."), toggle(prefs.showPill, (on) => void ctx.setPrefs((p) => (p.showPill = on)))),

@@ -8265,6 +8265,36 @@
       "ko": "끄면 받아쓰기, 통화 녹음, 또는 Mochi가 답할 때만 나타납니다.",
       "ja": "オフにすると、音声入力中、通話の録音中、またはMochiが答えるときだけ表示されます。"
     },
+    "Show in Mochi's pill": {
+      "zh-Hans": "在 Mochi 的胶囊中显示",
+      "hi": "Mochi की पिल में दिखाएँ",
+      "es": "Mostrar en la píldora de Mochi",
+      "ar": "العرض في حبة Mochi",
+      "fr": "Afficher dans la pilule de Mochi",
+      "bn": "Mochi-র পিলে দেখান",
+      "pt-BR": "Mostrar na pílula do Mochi",
+      "ru": "Показывать в пилюле Mochi",
+      "id": "Tampilkan di pil Mochi",
+      "de": "In Mochis Leiste anzeigen",
+      "tr": "Mochi'nin hapında göster",
+      "ko": "Mochi 알약에 표시",
+      "ja": "Mochiのピルに表示"
+    },
+    "When the island is the floating pill, the dictation, a call being recorded and their messages show in it, next to Mochi, instead of a pill of their own.": {
+      "zh-Hans": "当岛是浮动胶囊时，听写、正在录制的通话及其消息会显示在其中 Mochi 旁边，而不是单独的胶囊里。",
+      "hi": "जब आइलैंड फ़्लोटिंग पिल हो, तो डिक्टेशन, रिकॉर्ड हो रही कॉल और उनके संदेश अलग पिल के बजाय उसी में Mochi के पास दिखते हैं।",
+      "es": "Cuando la isla es la píldora flotante, el dictado, la llamada que se graba y sus mensajes aparecen en ella, junto a Mochi, en lugar de en una píldora propia.",
+      "ar": "عندما تكون الجزيرة هي الحبة العائمة، يظهر الإملاء والمكالمة التي يجري تسجيلها ورسائلهما فيها بجانب Mochi بدلًا من حبة خاصة بهما.",
+      "fr": "Quand l'île est la pilule flottante, la dictée, l'appel en cours d'enregistrement et leurs messages s'y affichent, à côté de Mochi, au lieu d'une pilule à part.",
+      "bn": "আইল্যান্ড যখন ভাসমান পিল, তখন ডিক্টেশন, রেকর্ড হওয়া কল ও তাদের বার্তা আলাদা পিলের বদলে সেখানেই Mochi-র পাশে দেখা যায়।",
+      "pt-BR": "Quando a ilha é a pílula flutuante, o ditado, a chamada sendo gravada e as mensagens deles aparecem nela, ao lado do Mochi, em vez de numa pílula separada.",
+      "ru": "Когда остров — плавающая пилюля, диктовка, записываемый звонок и их сообщения показываются в ней рядом с Mochi, а не в отдельной пилюле.",
+      "id": "Saat pulau berupa pil mengambang, dikte, panggilan yang sedang direkam, dan pesannya tampil di dalamnya, di samping Mochi, bukan di pil tersendiri.",
+      "de": "Wenn die Insel die schwebende Leiste ist, erscheinen das Diktat, ein aufgenommener Anruf und ihre Meldungen darin neben Mochi statt in einer eigenen Leiste.",
+      "tr": "Ada yüzen hap olduğunda dikte, kaydedilen arama ve mesajları ayrı bir hap yerine onun içinde, Mochi'nin yanında görünür.",
+      "ko": "아일랜드가 떠 있는 알약일 때 받아쓰기, 녹음 중인 통화와 그 메시지가 별도의 알약 대신 그 안의 Mochi 옆에 표시됩니다.",
+      "ja": "アイランドがフローティングピルのとき、音声入力、録音中の通話とそのメッセージが、専用のピルではなくその中のMochiの横に表示されます。"
+    },
     "Automatic (measured on this computer)": {
       "fr": "Automatique (mesuré sur cet ordinateur)",
       "ru": "Автоматически (по замерам на этом компьютере)",
