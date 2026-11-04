@@ -25,6 +25,8 @@ export interface WhatsAppCardHost {
   keyboard(on: boolean): void;
   /** A reply is being typed: the island stays open until it is sent or cleared. */
   holdOpen(on: boolean): void;
+  /** A conversation is open: the island grows to show it large, and back. */
+  expand(on: boolean): void;
 }
 
 export interface WhatsAppCard {
@@ -87,6 +89,7 @@ export function buildWhatsAppCard(host: WhatsAppCardHost): WhatsAppCard {
     field.value = "";
     convoKey = "";
     void Bridge.whatsappOpen(id);
+    host.expand(true);
     host.keyboard(true);
     window.setTimeout(() => field.focus(), 120);
     sync();
@@ -99,6 +102,7 @@ export function buildWhatsAppCard(host: WhatsAppCardHost): WhatsAppCard {
     field.value = "";
     host.holdOpen(false);
     host.keyboard(false);
+    host.expand(false);
     listKey = "";
     sync();
   }

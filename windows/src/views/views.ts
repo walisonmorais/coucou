@@ -193,7 +193,7 @@ export function buildHeader(actions: ViewActions): ViewHost {
 
 // ── Overview ──────────────────────────────────────────────────────────────────
 
-function buildOverview(actions: ViewActions): ViewHost {
+function buildOverview(actions: ViewActions, onHeightChange: () => void): ViewHost {
   /** The diff open in the left card (a FileDiff id), as activeDiffId on macOS. */
   let activeDiffId: number | null = null;
   const closeDiff = () => {
@@ -236,6 +236,13 @@ function buildOverview(actions: ViewActions): ViewHost {
     openSettings: () => actions.openSettingsWindow(),
     keyboard: (on) => actions.keyboard(on),
     holdOpen: (on) => actions.holdOpen(on),
+    // An open conversation takes the whole island, taller, like the chat.
+    expand: (on) => {
+      el.classList.toggle("wa-open", on);
+      if (State.waOpen === on) return;
+      State.waOpen = on;
+      onHeightChange();
+    },
   });
 
   const el = h("div", { class: "view overview" },
@@ -882,7 +889,7 @@ export function buildViews(
   onChatHeightChange: () => void,
 ): Map<IslandViewName, ViewHost> {
   const map = new Map<IslandViewName, ViewHost>();
-  map.set("overview", buildOverview(actions));
+  map.set("overview", buildOverview(actions, onChatHeightChange));
   map.set("empty", buildEmpty(actions));
   map.set("approval", buildApproval(actions));
   map.set("question", buildQuestion(actions));

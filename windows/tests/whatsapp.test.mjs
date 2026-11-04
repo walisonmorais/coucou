@@ -203,11 +203,12 @@ test("the gateway down twice: the small red dot, gone when it answers", () => {
 // ── The card (WhatsAppCardView, WhatsAppConversationView) ─────────────────────
 
 function card() {
-  const calls = { settings: 0, keyboard: [], hold: [] };
+  const calls = { settings: 0, keyboard: [], hold: [], expand: [] };
   const built = buildWhatsAppCard({
     openSettings: () => calls.settings++,
     keyboard: (on) => calls.keyboard.push(on),
     holdOpen: (on) => calls.hold.push(on),
+    expand: (on) => calls.expand.push(on),
   });
   return { ...built, calls };
 }
@@ -273,6 +274,7 @@ test("a conversation: its messages, a reply sent on Enter only, Escape back to t
   c.el.find(".wa-row")[0].fire("click");
   assert.deepEqual(sent("whatsapp_open").slice(before), [{ chat: "33612345678@s.whatsapp.net" }]);
   assert.deepEqual(c.calls.keyboard, [true], "the island takes the keyboard for the field");
+  assert.deepEqual(c.calls.expand, [true], "the open conversation takes the whole island");
   const bubbles = c.el.find(".wa-bubble");
   assert.equal(bubbles.length, 2);
   assert.ok(bubbles[1].classList.contains("mine"));
@@ -306,6 +308,7 @@ test("a conversation: its messages, a reply sent on Enter only, Escape back to t
   assert.equal(esc.propagationStopped, true);
   assert.deepEqual(sent("whatsapp_close").at(-1), { chat: "33612345678@s.whatsapp.net" });
   assert.deepEqual(c.calls.keyboard, [true, false]);
+  assert.deepEqual(c.calls.expand, [true, false], "back to the list, back to its size");
   assert.equal(c.calls.hold.at(-1), false);
   assert.equal(c.el.find(".wa-row").length, 1);
 });

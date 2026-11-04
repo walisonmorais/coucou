@@ -4,7 +4,7 @@
 // (`island-layout`); this decides the rest. No DOM here.
 
 import { closedIsland, type ClosedIsland } from "../core/closed";
-import { chatPromptHeight, type IslandViewName } from "../core/layout";
+import { CHAT_MAX_H, chatPromptHeight, type IslandViewName } from "../core/layout";
 
 /** Where Rust put the island in its window (island.rs IslandLayout). */
 export interface IslandLayout {
@@ -133,6 +133,8 @@ export function columnSize(view: IslandViewName, chatCount: number, picker: bool
   // The chat: Mochi above the conversation, which grows as it does in a row.
   // `picker` there is its model list.
   if (view === "prompt") card = chatPromptHeight(chatCount, picker) + 76;
+  // The overview with a WhatsApp conversation open (`picker`): the card alone, tall.
+  if (view === "overview" && picker) card = CHAT_MAX_H + 20;
   return { w: COLUMN_W, h: CONTENT_TOP + card + BOTTOM };
 }
 

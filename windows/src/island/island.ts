@@ -13,7 +13,7 @@ import {
   CLOSED_BOT_D, CLOSED_H, closedContent, closedWidth, type ClosedContent,
 } from "../core/closed";
 import {
-  EXPANDED_CORNER, EXPANDED_W, NOTCH_H, NOTCH_W, PANEL_H, PANEL_W,
+  CHAT_MAX_H, EXPANDED_CORNER, EXPANDED_W, NOTCH_H, NOTCH_W, PANEL_H, PANEL_W,
   ROUNDED_CORNER, VIEW_LAYOUTS, botGlowColor, botGlowOpacity, botPosition, chatPromptHeight,
   islandSize,
   QUESTION_PICKER_H,
@@ -856,13 +856,18 @@ export class Island {
     }
     const picker = State.view === "question" && !!State.pendingApproval?.questions;
     const chatPicking = State.view === "prompt" && State.chatPicking;
+    // A WhatsApp conversation open in the overview: tall, like the chat.
+    const waOpen = State.view === "overview" && State.waOpen;
     if (this.inColumn) {
-      const { w, h } = columnSize(State.view, State.chatHistory.length, picker || chatPicking);
+      const { w, h } = columnSize(State.view, State.chatHistory.length, picker || chatPicking || waOpen);
       return { w, h, r: EXPANDED_CORNER };
     }
     let { w, h } = islandSize(State.mode, State.view, State.chatHistory.length, chatPicking);
     if (State.mode === "expanded" && picker) {
       h = QUESTION_PICKER_H;
+    }
+    if (State.mode === "expanded" && waOpen) {
+      h = CHAT_MAX_H;
     }
     const r = State.mode === "expanded" ? EXPANDED_CORNER : pillRadius(this.floating, h, ROUNDED_CORNER);
     return { w, h, r };

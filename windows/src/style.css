@@ -3399,6 +3399,93 @@ input[type="range"]::-webkit-slider-thumb {
   color: #f4505e;
 }
 
+/* A conversation open: the card takes the whole island, taller (island.ts
+   waOpen), the pills step aside, and everything reads larger. */
+.overview.wa-open > .right {
+  display: none;
+}
+
+.overview.wa-open > .left {
+  flex: 1 1 auto;
+  width: auto;
+}
+
+.overview.wa-open .wa-head {
+  gap: 8px;
+  padding-bottom: 6px;
+}
+
+.overview.wa-open .wa-back {
+  width: 26px;
+  height: 26px;
+}
+
+.overview.wa-open .wa-name {
+  font-size: 14px;
+}
+
+.overview.wa-open .wa-messages {
+  gap: 6px;
+  padding: 6px 14px 6px 0;
+  scrollbar-width: thin;
+}
+
+.overview.wa-open .wa-line {
+  padding-right: 80px;
+}
+
+.overview.wa-open .wa-line.mine {
+  padding-right: 0;
+  padding-left: 80px;
+}
+
+.overview.wa-open .wa-bubble {
+  padding: 6px 10px;
+  border-radius: 9px;
+}
+
+.overview.wa-open .wa-time {
+  font-size: 10.5px;
+}
+
+.overview.wa-open .wa-sender {
+  font-size: 11.5px;
+}
+
+.overview.wa-open .wa-media {
+  font-size: 12.5px;
+}
+
+.overview.wa-open .wa-text {
+  font-size: 13.5px;
+}
+
+.overview.wa-open .wa-reply {
+  gap: 8px;
+  padding: 8px 12px;
+  margin-right: 14px;
+  border-radius: 12px;
+}
+
+.overview.wa-open .wa-field {
+  font-size: 14px;
+  max-height: 96px;
+}
+
+.overview.wa-open .wa-send {
+  width: 28px;
+  height: 28px;
+}
+
+.overview.wa-open .wa-send svg {
+  width: 14px;
+  height: 14px;
+}
+
+.overview.wa-open .wa-note {
+  font-size: 11.5px;
+}
+
 html[data-dir="rtl"] #views :is(.wa-text, .wa-field, .wa-preview) {
   unicode-bidi: plaintext;
   text-align: start;

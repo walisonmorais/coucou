@@ -259,6 +259,8 @@ class AppState {
   chatHistory: ChatMessage[] = [];
   /** The chat's model picker is open: the island takes its full height for the list. */
   chatPicking = false;
+  /** A WhatsApp conversation is open in the overview: the island is tall, like the chat. */
+  waOpen = false;
   pendingApproval: ApprovalInfo | null = null;
   /** Requests waiting in line when another card is already up (Mac ApprovalQueue). */
   approvalQueue: ApprovalInfo[] = [];
