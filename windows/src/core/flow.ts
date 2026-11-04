@@ -94,6 +94,8 @@ export interface FlowStatus {
   platform: "windows" | "linux";
   autostarted: boolean;
   userName?: string | null;
+  /** The dictation shows in the floating pill now: the pill's own settings don't apply. */
+  inIsland?: boolean;
 }
 
 export interface FlowEntry {

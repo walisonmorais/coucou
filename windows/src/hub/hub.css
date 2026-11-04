@@ -454,6 +454,13 @@ body.hub-window {
   font: 600 13.5px var(--font);
 }
 
+/* A setting that doesn't apply right now (flowsettings.ts pillRow). */
+.hub-row.disabled > :not(.text),
+.hub-row.disabled .title {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
 .hub-row .detail,
 .hub-note {
   font-size: 12px;

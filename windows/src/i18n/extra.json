@@ -8265,6 +8265,21 @@
       "ko": "끄면 받아쓰기, 통화 녹음, 또는 Mochi가 답할 때만 나타납니다.",
       "ja": "オフにすると、音声入力中、通話の録音中、またはMochiが答えるときだけ表示されます。"
     },
+    "The dictation shows in Mochi's pill.": {
+      "zh-Hans": "听写显示在 Mochi 的胶囊中。",
+      "hi": "डिक्टेशन Mochi की पिल में दिखता है।",
+      "es": "El dictado aparece en la píldora de Mochi.",
+      "ar": "يظهر الإملاء في حبة Mochi.",
+      "fr": "La dictée s'affiche dans la pilule de Mochi.",
+      "bn": "ডিক্টেশন Mochi-র পিলে দেখা যায়।",
+      "pt-BR": "O ditado aparece na pílula do Mochi.",
+      "ru": "Диктовка показывается в пилюле Mochi.",
+      "id": "Dikte tampil di pil Mochi.",
+      "de": "Das Diktat erscheint in Mochis Leiste.",
+      "tr": "Dikte Mochi'nin hapında görünür.",
+      "ko": "받아쓰기가 Mochi 알약에 표시됩니다.",
+      "ja": "音声入力はMochiのピルに表示されます。"
+    },
     "Show in Mochi's pill": {
       "zh-Hans": "在 Mochi 的胶囊中显示",
       "hi": "Mochi की पिल में दिखाएँ",

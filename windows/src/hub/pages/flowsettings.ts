@@ -11,6 +11,15 @@ import type { HubContext } from "../shell";
 import { pageSave } from "../save";
 import { anchor, button, card, divider, keyKeycap, keycap, keyLabel, label, number, row, segmented, select, toggle } from "../ui";
 
+/** A row about the dictation's own pill: greyed out and unclickable while the dictation shows in Mochi's pill. */
+export function pillRow(inIsland: boolean, el: HTMLElement): HTMLElement {
+  if (!inIsland) return el;
+  el.classList.add("disabled");
+  el.setAttribute("aria-disabled", "true");
+  for (const b of el.querySelectorAll("button")) (b as HTMLButtonElement).disabled = true;
+  return el;
+}
+
 /** Download / progress / installed, for the voice model. Redraws itself. */
 export function modelsControl(ctx: HubContext, onReady?: () => void): HTMLElement {
   const el = h("div", { style: "display:flex;align-items:center;gap:8px" });
@@ -92,11 +101,12 @@ export async function flowSettingsPage(page: HTMLElement, ctx: HubContext) {
         select(keys, prefs.key, (key) => void ctx.setPrefs((p) => (p.key = key)).then(() => ctx.navigate("flowsettings")))),
     ...recordRow,
     divider(),
-    row(t("Show in Mochi's pill"), t("When the island is the floating pill, the dictation, a call being recorded and their messages show in it, next to Mochi, instead of a pill of their own."), toggle(prefs.inIsland, (on) => void ctx.setPrefs((p) => (p.inIsland = on)))),
+    // Redrawn: the pill's own rows below follow this switch.
+    row(t("Show in Mochi's pill"), t("When the island is the floating pill, the dictation, a call being recorded and their messages show in it, next to Mochi, instead of a pill of their own."), toggle(prefs.inIsland, (on) => void ctx.setPrefs((p) => (p.inIsland = on)).then(() => ctx.navigate("flowsettings")))),
     divider(),
-    row(t("Where the pill is"), null, segmented(edges, prefs.edge, (edge) => void ctx.setPrefs((p) => (p.edge = edge)))),
+    pillRow(status.inIsland === true, row(t("Where the pill is"), status.inIsland ? t("The dictation shows in Mochi's pill.") : null, segmented(edges, prefs.edge, (edge) => void ctx.setPrefs((p) => (p.edge = edge))))),
     divider(),
-    row(t("Keep the pill on screen"), t("Off: it appears only while you dictate, record a call or Mochi answers."), toggle(prefs.showPill, (on) => void ctx.setPrefs((p) => (p.showPill = on)))),
+    pillRow(status.inIsland === true, row(t("Keep the pill on screen"), t("Off: it appears only while you dictate, record a call or Mochi answers."), toggle(prefs.showPill, (on) => void ctx.setPrefs((p) => (p.showPill = on))))),
     divider(),
     row(t("Hands-free"), t("Tap twice, speak as long as you like, tap once to paste."), keyKeycap(status.keys === "wayland" ? "wayland" : flowKeyId(prefs), status.platform, true)),
     divider(),

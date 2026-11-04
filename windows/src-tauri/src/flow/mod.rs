@@ -498,10 +498,12 @@ pub struct FlowStatus {
     autostarted: bool,
     /// The user's first name, for "Hello Louis".
     user_name: Option<String>,
+    /// The dictation shows in the floating pill now (the pill's own settings don't apply).
+    in_island: bool,
 }
 
 #[tauri::command]
-pub async fn flow_status(flow: State<'_, Arc<Flow>>) -> Result<FlowStatus, String> {
+pub async fn flow_status(app: AppHandle, flow: State<'_, Arc<Flow>>) -> Result<FlowStatus, String> {
     // WebView2 can ask before setup has installed the listener. Await setup
     // without blocking its UI thread instead of caching a false failure.
     let mut ready = flow.ready.subscribe();
@@ -513,7 +515,9 @@ pub async fn flow_status(flow: State<'_, Arc<Flow>>) -> Result<FlowStatus, Strin
         Ok(()) => "ok",
         Err(why) => why,
     };
+    let in_island = island_pill(&app, &prefs);
     Ok(FlowStatus {
+        in_island,
         prefs,
         models: speech::status(),
         performance: speech::performance::status(),
