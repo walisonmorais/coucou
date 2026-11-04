@@ -177,3 +177,10 @@ test("the chat's model list takes the tallest chat, in a row and in a column", a
   assert.ok(columnSize("prompt", 0, true).h > columnSize("prompt", 0, false).h);
   assert.ok(columnSize("prompt", 0, true).h <= 560);
 });
+
+test("the closed pill leaves a pixel more than the rounded text width, so the time is never cut", async () => {
+  const { closedTextLength } = await import("../src/island/floating.ts");
+  assert.equal(closedTextLength(false, { scrollWidth: 114, scrollHeight: 14 }), 115);
+  assert.equal(closedTextLength(true, { scrollWidth: 30, scrollHeight: 60 }), 61);
+  assert.equal(closedTextLength(false, { scrollWidth: 0, scrollHeight: 0 }), 0);
+});

@@ -61,9 +61,15 @@ export function standingMiddle(h: number, clock: boolean, plan: boolean): { cloc
   return { clock: top, plan: clock ? top + STANDING_CLOCK_H + STANDING_GAP : top };
 }
 
-/** The closed pill's length: across when it lies, down when it stands (its lines stacked). */
+/**
+ * The closed pill's length: across when it lies, down when it stands (its
+ * lines stacked). scrollWidth rounds the text's width to a whole pixel, and a
+ * line a fraction of a pixel wider than its room ends in "…" (the time cut to
+ * "15:…"): one pixel more makes sure it fits.
+ */
 export function closedTextLength(standing: boolean, el: { scrollWidth: number; scrollHeight: number }): number {
-  return standing ? el.scrollHeight : el.scrollWidth;
+  const length = standing ? el.scrollHeight : el.scrollWidth;
+  return length > 0 ? length + 1 : 0;
 }
 
 /** The standing closed pill's width: room for "15:58" upright. */
