@@ -22,6 +22,24 @@ pub const ANTHROPIC: &str = "anthropic";
 pub enum ChatContext {
     File { name: String, path: String },
     Window { app_name: String, title: String, url: Option<String> },
+    /// "See my screen": a picture of the screen (screen.rs), sent with any
+    /// turn, not only the first.
+    Screen { name: String, path: String },
+}
+
+/// What rides along with a turn: a dropped file or the window only with the
+/// first one, a picture of the screen with whichever turn it was taken for.
+/// The picture goes out as a dropped picture does (a File), so every provider
+/// already knows how to send it.
+pub fn for_turn(first: bool, context: Option<&ChatContext>) -> Option<ChatContext> {
+    match context? {
+        ChatContext::Screen { name, path } => Some(ChatContext::File {
+            name: format!("{name} (a picture of the user's screen, taken just now)"),
+            path: path.clone(),
+        }),
+        other if first => Some(other.clone()),
+        _ => None,
+    }
 }
 
 #[derive(Serialize)]
@@ -151,12 +169,16 @@ pub fn window_line(app_name: &str, title: &str, url: Option<&str>) -> String {
 
 /// The plain-text record of what the user asked, context included.
 pub fn plain_question(first: bool, context: Option<&ChatContext>, query: &str) -> String {
+    // Later turns know a picture of the screen came with this one, not what it showed.
+    if let Some(ChatContext::Screen { .. }) = context {
+        return format!("[A picture of the user's screen came with this message]\n\n{query}");
+    }
     match context.filter(|_| first) {
         Some(ChatContext::File { name, .. }) => format!("File: {name}\n\n{query}"),
         Some(ChatContext::Window { app_name, title, url }) => {
             format!("{}\n\n{query}", window_line(app_name, title, url.as_deref()))
         }
-        None => query.to_string(),
+        Some(ChatContext::Screen { .. }) | None => query.to_string(),
     }
 }
 
@@ -188,6 +210,14 @@ fn checked_context(context: ChatContext) -> Result<ChatContext, String> {
                 return Err(crate::i18n::t("Only a file dropped on the island can be sent with a question."));
             }
             Ok(ChatContext::File { name, path })
+        }
+        // Coucou's own picture, in the inbox too (screen.rs).
+        ChatContext::Screen { name, path } => {
+            let inbox = crate::files::inbox_dir();
+            if !is_inside(&inbox, std::path::Path::new(&path)) || !name.starts_with("screen-") {
+                return Err(crate::i18n::t("Only a file dropped on the island can be sent with a question."));
+            }
+            Ok(ChatContext::Screen { name, path })
         }
         other => Ok(other),
     }
@@ -399,5 +429,31 @@ mod tests {
             assert!(!is_inside(&inbox, &inbox.join("link.txt")));
         }
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_picture_of_the_screen_rides_with_any_turn_a_file_only_with_the_first() {
+        let screen = ChatContext::Screen { name: "screen-1.png".into(), path: "/inbox/screen-1.png".into() };
+        for first in [true, false] {
+            match for_turn(first, Some(&screen)) {
+                Some(ChatContext::File { name, path }) => {
+                    assert!(name.starts_with("screen-1.png"));
+                    assert_eq!(path, "/inbox/screen-1.png");
+                }
+                other => panic!("expected the picture as a file, got {other:?}"),
+            }
+        }
+        let file = ChatContext::File { name: "a.txt".into(), path: "/inbox/a.txt".into() };
+        assert!(for_turn(true, Some(&file)).is_some());
+        assert!(for_turn(false, Some(&file)).is_none());
+        assert!(for_turn(true, None).is_none());
+        // The record says a picture came, on any turn.
+        assert!(plain_question(false, Some(&screen), "What is this?").starts_with("[A picture of the user's screen"));
+    }
+
+    #[test]
+    fn only_coucous_own_picture_in_the_inbox_passes_as_the_screen() {
+        let outside = ChatContext::Screen { name: "screen-1.png".into(), path: "/etc/passwd".into() };
+        assert!(checked_context(outside).is_err());
     }
 }

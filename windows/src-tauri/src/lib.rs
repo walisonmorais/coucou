@@ -34,6 +34,7 @@ mod platform;
 #[cfg(target_os = "linux")]
 mod portal;
 mod recap;
+mod screen;
 mod secrets;
 mod session_window;
 mod settings;
@@ -605,6 +606,33 @@ async fn chat_send(
     chat::send(&app, &chat, &settings, query, context).await
 }
 
+/// The chat's "See my screen": a picture of the chosen display (or the one
+/// under the pointer), taken as the question is sent, saved in the inbox.
+#[tauri::command]
+async fn chat_capture_screen(app: AppHandle, monitor: Option<String>) -> Result<screen::Shot, String> {
+    tauri::async_runtime::spawn_blocking(move || screen::capture(&app, monitor.as_deref()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The displays, for the chat's monitor choice ("See my screen").
+#[tauri::command]
+fn chat_screen_monitors() -> Vec<screen::Monitor> {
+    screen::monitors()
+}
+
+/// Shows which display a choice is: its number, large, on it, for a moment.
+#[tauri::command]
+async fn chat_screen_identify(app: AppHandle, monitor: String) -> Result<(), String> {
+    screen::identify(&app, &monitor)
+}
+
+/// Whether "See my screen" is offered here.
+#[tauri::command]
+fn chat_screen_supported() -> bool {
+    screen::supported()
+}
+
 /// The models a provider offers, for the picker in the chat view. Only asked
 /// once the user picked that provider, and only with its key or address.
 #[tauri::command]
@@ -992,6 +1020,10 @@ pub fn run() {
             approval_decline,
             log_line,
             chat_send,
+            chat_capture_screen,
+            chat_screen_supported,
+            chat_screen_monitors,
+            chat_screen_identify,
             chat_models,
             claude_api_models,
             local_connect,

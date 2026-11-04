@@ -9,7 +9,7 @@
 import { h, svg, clear } from "./dom";
 import { ICONS } from "./icons";
 import { renderMarkdown } from "./markdown";
-import { Bridge, onEvent, type ChatContext, type ModelInfo } from "../core/bridge";
+import { Bridge, onEvent, type ChatContext, type ModelInfo, type ScreenMonitor } from "../core/bridge";
 import {
   activeModel, pickModel, providerDef, visibleProviders, withModel, type ProviderDef,
 } from "../core/providers";
@@ -21,6 +21,66 @@ import { N_, t, tl } from "../i18n/i18n";
 import { HOST_OS } from "../core/pills";
 import { MailChat, splitPlan } from "../core/mail";
 import { mailPlanCard } from "./mailplan";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string>): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+
+/** A small screen on its stand, with `label` (a display's number) inside it. */
+function monitorIcon(label: string | null, size = 15): SVGSVGElement {
+  const s = svgEl("svg", { viewBox: "0 0 24 24", width: String(size), height: String(size), class: "screen-icon", "aria-hidden": "true" });
+  s.append(
+    svgEl("rect", { x: "1.5", y: "2.5", width: "21", height: "15", rx: "2.4", fill: "none", stroke: "currentColor", "stroke-width": "1.7" }),
+    svgEl("path", { d: "M8.5 21.5h7M12 17.5v4", fill: "none", stroke: "currentColor", "stroke-width": "1.7", "stroke-linecap": "round" }),
+  );
+  if (label) {
+    // The number fills the screen: readable at a glance.
+    const text = svgEl("text", { x: "12", y: "14.6", "text-anchor": "middle", "font-size": "12.5", "font-weight": "800", fill: "currentColor" });
+    text.textContent = label;
+    s.append(text);
+  }
+  return s;
+}
+
+/** The pointer: "the display the mouse is on". */
+function pointerIcon(size = 15): SVGSVGElement {
+  const s = svgEl("svg", { viewBox: "0 0 24 24", width: String(size), height: String(size), class: "screen-icon", "aria-hidden": "true" });
+  s.append(svgEl("path", {
+    d: "M6 3.5v15.2l4.1-3.9 2.7 6 2.6-1.2-2.7-5.9 5.6-.3L6 3.5z",
+    fill: "currentColor",
+    "stroke-linejoin": "round",
+  }));
+  return s;
+}
+
+const MONITOR_KEY = "coucou.screenMonitor";
+
+function loadMonitor(): string | null {
+  try {
+    return localStorage.getItem(MONITOR_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function saveMonitor(id: string | null) {
+  try {
+    if (id) localStorage.setItem(MONITOR_KEY, id);
+    else localStorage.removeItem(MONITOR_KEY);
+  } catch {
+    // No storage: the choice lasts until Coucou quits.
+  }
+}
+
+/**
+ * The chat's "See my screen": the switch is off at each launch, so nothing is
+ * captured unasked; the display picked (null: the one under the pointer) is kept.
+ */
+export const ScreenChat: { on: boolean; monitor: string | null } = { on: false, monitor: loadMonitor() };
 
 const STRINGS = {
   placeholderFirst: N_("Ask me anything…"),
@@ -37,11 +97,10 @@ let nextId = 1;
 
 function bubble(message: ChatMessage): HTMLElement {
   if (message.role === "user") {
-    return h(
-      "div",
-      { class: "chat-row user" },
-      h("div", { class: "bubble", text: message.content }),
-    );
+    const b = h("div", { class: "bubble", text: message.content });
+    // The question went with a picture of the screen: a small tag says so.
+    if (message.screen) b.prepend(h("span", { class: "screen-tag", text: t("Screen") }));
+    return h("div", { class: "chat-row user" }, b);
   }
   const reply = h("div", { class: "reply" });
   // A mail plan (```coucou-mail) is never shown as raw JSON: its card goes under the answer.
@@ -248,8 +307,60 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     MailChat.on = !MailChat.on;
     mailBtn.classList.toggle("on", MailChat.on);
   });
+  // "See my screen": on, each question goes with a picture of the display
+  // under the pointer, taken as it is sent (Coucou's windows left out).
+  const screenBtn = h("button", { class: "mail-toggle screen-toggle", title: tl("Each question you send takes a picture of the screen under the pointer and shows it to the AI. Off, nothing is captured.") },
+    monitorIcon(null), h("span", { text: tl("See screen") }));
+  // Which display, as small screens to click: the pointer (the one it is on),
+  // then 1, 2… left to right. Shown with more than one display, while the
+  // switch is on; picking a numbered one lights that display up. Remembered.
+  const monitorPick = h("div", { class: "screen-pick", role: "group", title: tl("Which screen to show the AI") });
+  monitorPick.style.display = "none";
+  function pick(id: string | null, list: ScreenMonitor[]) {
+    ScreenChat.monitor = id;
+    saveMonitor(id);
+    for (const b of monitorPick.querySelectorAll<HTMLElement>("button")) {
+      b.classList.toggle("on", (b.dataset.id || null) === id);
+    }
+    if (id && list.some((m) => m.id === id)) void Bridge.chatScreenIdentify(id);
+  }
+  async function drawMonitors() {
+    const list = (await Bridge.chatScreenMonitors()) ?? [];
+    // A display unplugged since: back to the one under the pointer.
+    if (!list.some((m) => m.id === ScreenChat.monitor)) ScreenChat.monitor = null;
+    clear(monitorPick);
+    const choice = (id: string | null, icon: SVGSVGElement, tip: string) => {
+      const b = h("button", { class: "screen-choice", title: tip, "aria-label": tip }, icon);
+      b.dataset.id = id ?? "";
+      b.classList.toggle("on", id === ScreenChat.monitor);
+      b.addEventListener("click", () => {
+        // Folded, the choice shown opens the others; open, a click picks.
+        if (monitorPick.classList.contains("folded")) monitorPick.classList.remove("folded");
+        else pick(id, list);
+      });
+      monitorPick.append(b);
+    };
+    choice(null, pointerIcon(17), t("Where the pointer is"));
+    for (const m of list) {
+      const main = m.primary ? ` · ${t("main")}` : "";
+      choice(m.id, monitorIcon(String(m.number), 22), `${t("Screen {n}", { n: m.number })} · ${m.width}×${m.height}${main}`);
+    }
+    monitorPick.style.display = ScreenChat.on && list.length > 1 ? "" : "none";
+  }
+  screenBtn.addEventListener("click", () => {
+    ScreenChat.on = !ScreenChat.on;
+    screenBtn.classList.toggle("on", ScreenChat.on);
+    monitorPick.classList.remove("folded");
+    if (ScreenChat.on) void drawMonitors();
+    else monitorPick.style.display = "none";
+  });
+  screenBtn.style.display = "none";
+  void Bridge.chatScreenSupported().then((ok) => {
+    if (ok) screenBtn.style.display = "";
+  });
   const modelRow = h("div", { class: "model-row" }, modelBtn);
   if (HOST_OS === "windows") modelRow.prepend(mailBtn);
+  modelRow.prepend(screenBtn, monitorPick);
 
   const body = h("div", { class: "chat-body" });
   const picker = buildPicker(() => {
@@ -306,16 +417,22 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
     drawModelButton();
     Sound.play("send");
 
-    State.chatHistory.push({ id: nextId++, role: "user", content: query });
+    const withScreen = ScreenChat.on;
+    State.chatHistory.push({ id: nextId++, role: "user", content: query, screen: withScreen || undefined });
     State.stateOverride = "thinking";
     State.notify();
     onHeightChange();
 
     const file = State.droppedFile;
-    const context: ChatContext | null =
+    let context: ChatContext | null =
       State.chatHistory.length === 1 && file ? { kind: "file", name: file.name, path: file.path } : null;
 
     try {
+      // The picture is taken now, for this question; it takes the dropped file's place.
+      if (withScreen) {
+        const shot = await Bridge.chatCaptureScreen(ScreenChat.monitor);
+        context = { kind: "screen", name: shot.name, path: shot.path };
+      }
       const reply = await Bridge.chatSend(query, context, MailChat.on && HOST_OS === "windows");
       State.chatHistory.push({ id: nextId++, role: "assistant", content: reply.text });
       State.stateOverride = null;
@@ -343,6 +460,8 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   }
 
   send.addEventListener("click", () => void submit());
+  // Back to typing: the screens fold to the one picked.
+  input.addEventListener("focus", () => monitorPick.classList.add("folded"));
   input.addEventListener("keydown", (e) => {
     const key = (e as KeyboardEvent).key;
     if (key === "Enter") {

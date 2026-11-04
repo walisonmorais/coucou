@@ -380,6 +380,14 @@ export const Bridge = {
   chatSend: (query: string, context: ChatContext | null, mail = false) =>
     callOrThrow<{ text: string }>("chat_send", { query, context, mail }),
   chatReset: () => call<void>("chat_reset"),
+  /** "See my screen": a picture of the display under the pointer, for the question being sent. */
+  chatCaptureScreen: (monitor: string | null = null) =>
+    callOrThrow<{ name: string; path: string }>("chat_capture_screen", { monitor }),
+  /** The displays, left to right, for the monitor choice. */
+  chatScreenMonitors: () => call<ScreenMonitor[]>("chat_screen_monitors"),
+  /** Shows which display a choice is: its number, large, on it, for a moment. */
+  chatScreenIdentify: (monitor: string) => call<void>("chat_screen_identify", { monitor }),
+  chatScreenSupported: () => call<boolean>("chat_screen_supported"),
   portfolioSettings: () => call<PortfolioSettings>("portfolio_settings"),
   portfolioSaveWallets: (wallets: PortfolioWallet[]) => invoke<void>("portfolio_save_wallets", { wallets }),
   portfolioConnect: (exchange: string, credentials: PortfolioCredentials) => invoke<void>("portfolio_connect", { exchange, credentials }),
@@ -579,7 +587,9 @@ export interface IntegrationUpdate {
 
 export type ChatContext =
   | { kind: "file"; name: string; path: string }
-  | { kind: "window"; appName: string; title: string; url?: string };
+  | { kind: "window"; appName: string; title: string; url?: string }
+  /** "See my screen": Coucou's own picture of the screen, in the inbox (screen.rs). */
+  | { kind: "screen"; name: string; path: string };
 
 export interface ModelInfo {
   id: string;
@@ -741,4 +751,15 @@ export async function onDragDrop(handler: (e: DragDropPayload) => void) {
 export async function onEvent<T>(name: string, handler: (payload: T) => void) {
   if (!IS_TAURI) return () => {};
   return listen<T>(name, (e) => handler(e.payload));
+}
+
+/** One display, for the chat's "See my screen" monitor choice (screen.rs `Monitor`). */
+export interface ScreenMonitor {
+  /** The system's name for it: what the choice remembers. */
+  id: string;
+  /** 1, 2… left to right. */
+  number: number;
+  width: number;
+  height: number;
+  primary: boolean;
 }

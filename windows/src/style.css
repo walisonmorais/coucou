@@ -3878,6 +3878,108 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
   color: #fff;
 }
 
+/* "See screen" on: green, so it is plain the screen goes with each question. */
+.screen-toggle.on {
+  background: rgba(45, 212, 167, 0.85);
+  color: #0b0c0e;
+}
+
+/* Which display "See screen" shows (more than one display, switch on): the
+   pointer, then the numbered screens, as small icons to click. */
+.screen-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.screen-choice {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #8a8f98;
+  cursor: default;
+}
+
+.screen-choice:hover {
+  color: #e8e9ec;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.screen-choice.on {
+  color: #0b0c0e;
+  background: rgba(45, 212, 167, 0.9);
+}
+
+/* Folded while typing: only the screen picked shows; a click opens the others. */
+.screen-pick.folded .screen-choice:not(.on) {
+  display: none;
+}
+
+.mail-toggle .screen-icon {
+  flex: 0 0 auto;
+}
+
+.mail-toggle {
+  white-space: nowrap;
+}
+
+/* The row under the chat wraps rather than running off a narrow island. */
+.model-row {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 6px;
+}
+
+/* Standing at a side, the row under the chat stays one tidy line: the
+   switches show their icon only (their name in the tooltip), the screens
+   picked, and the model on the right, cut short if it must be. */
+#island.column .model-row {
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 0 2px;
+}
+
+#island.column .model-row .mail-toggle {
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 9px;
+}
+
+#island.column .model-row .mail-toggle > span:last-child {
+  display: none;
+}
+
+#island.column .model-row .screen-pick {
+  flex: 0 0 auto;
+}
+
+#island.column .model-row .model-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* On a question that went with a picture of the screen. */
+.bubble .screen-tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(45, 212, 167, 0.22);
+  color: #7ee8c9;
+  font: 600 10.5px/16px var(--font);
+  vertical-align: 1px;
+}
+
 .mail-plan {
   margin-top: 6px;
   display: flex;
@@ -4069,6 +4171,32 @@ html[data-dir="rtl"] #views :is(.bubble, .reply .md-p, .reply .md-h, .reply .md-
 
 #island.column .overview > .left > .card {
   padding-top: calc(var(--column-top) - 4px);
+}
+
+/* A WhatsApp conversation open in a column: the card takes the whole column,
+   Mochi above it, the conversation under him (the rule above holds it to
+   156 px otherwise). */
+#island.column .overview.wa-open > .left {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+#island.column .overview.wa-open > .left > .card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+
+#island.column .overview.wa-open .left-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+
+#island.column .overview.wa-open .wa-card {
+  box-sizing: border-box;
+  height: 100%;
+  padding-right: 4px;
 }
 
 /* What made room for Mochi on the left now starts at the card's edge. */

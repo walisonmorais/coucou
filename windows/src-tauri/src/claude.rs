@@ -83,20 +83,18 @@ fn models_endpoint(messages: &Url) -> Url {
 /// with the first message only, exactly like ClaudeService.chat().
 fn user_content(first: bool, context: Option<&ChatContext>, query: &str) -> Vec<Value> {
     let mut content: Vec<Value> = Vec::new();
-    if first {
-        match context {
-            Some(ChatContext::File { name, path }) => {
-                if let Some(block) = file_block(path) {
-                    content.push(block);
-                }
-                content.push(json!({ "type": "text", "text": format!("File: {name}") }));
+    match chat::for_turn(first, context).as_ref() {
+        Some(ChatContext::File { name, path }) => {
+            if let Some(block) = file_block(path) {
+                content.push(block);
             }
-            Some(ChatContext::Window { app_name, title, url }) => {
-                let line = chat::window_line(app_name, title, url.as_deref());
-                content.push(json!({ "type": "text", "text": line }));
-            }
-            None => {}
+            content.push(json!({ "type": "text", "text": format!("File: {name}") }));
         }
+        Some(ChatContext::Window { app_name, title, url }) => {
+            let line = chat::window_line(app_name, title, url.as_deref());
+            content.push(json!({ "type": "text", "text": line }));
+        }
+        Some(ChatContext::Screen { .. }) | None => {}
     }
     content.push(json!({ "type": "text", "text": query }));
     content

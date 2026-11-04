@@ -156,7 +156,7 @@ pub fn chat_prompt(history: &[Value], first: bool, context: Option<&ChatContext>
         }
         out.push_str("</conversation>\n\nThe user's new message:\n");
     }
-    match context.filter(|_| first) {
+    match chat::for_turn(first, context).as_ref() {
         Some(ChatContext::File { name, path }) => {
             out.push_str(&format!("File: {name} (read it at {path})\n\n"));
         }
@@ -164,7 +164,7 @@ pub fn chat_prompt(history: &[Value], first: bool, context: Option<&ChatContext>
             out.push_str(&chat::window_line(app_name, title, url.as_deref()));
             out.push_str("\n\n");
         }
-        None => {}
+        Some(ChatContext::Screen { .. }) | None => {}
     }
     out.push_str(query);
     out

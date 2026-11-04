@@ -237,12 +237,44 @@ fn read_prefix(path: &str, limit: usize) -> Option<String> {
 }
 
 fn user_text(first: bool, context: Option<&ChatContext>, query: &str) -> String {
-    match context.filter(|_| first) {
+    match chat::for_turn(first, context).as_ref() {
         Some(ChatContext::File { name, path }) => format!("{}\n\n{query}", file_note(name, path)),
         Some(ChatContext::Window { app_name, title, url }) => {
             format!("{}\n\n{query}", chat::window_line(app_name, title, url.as_deref()))
         }
-        None => query.to_string(),
+        Some(ChatContext::Screen { .. }) | None => query.to_string(),
+    }
+}
+
+/// Pictures past this size are not sent to a model server (a screen is far smaller).
+const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// The turn's picture (the screen, or a dropped one) as an `image_url` part,
+/// which Ollama and LM Studio pass to a model that reads images.
+fn image_part(first: bool, context: Option<&ChatContext>) -> Option<Value> {
+    let Some(ChatContext::File { path, .. }) = chat::for_turn(first, context) else { return None };
+    let ext = std::path::Path::new(&path).extension()?.to_str()?.to_ascii_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => return None,
+    };
+    if std::fs::metadata(&path).ok()?.len() > MAX_IMAGE_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(&path).ok()?;
+    let url = format!("data:{mime};base64,{}", crate::claude::base64_for(&bytes));
+    Some(json!({ "type": "image_url", "image_url": { "url": url } }))
+}
+
+/// The user's message: its text, and the picture beside it when there is one.
+fn user_message(first: bool, context: Option<&ChatContext>, query: &str) -> Value {
+    let text = user_text(first, context, query);
+    match image_part(first, context) {
+        Some(image) => json!({ "role": "user", "content": [{ "type": "text", "text": text }, image] }),
+        None => json!({ "role": "user", "content": text }),
     }
 }
 
@@ -282,8 +314,10 @@ pub async fn send_with(
         return Err(t("Pick a model above the chat box first."));
     }
     let turn = chat.begin(server.id);
-    let user = json!({ "role": "user", "content": user_text(turn.first, context.as_ref(), &query) });
+    let user = user_message(turn.first, context.as_ref(), &query);
     let body = request_body(model, &chat::system_prompt(false), &turn.history, &user);
+    // The history keeps the text only: the picture is not sent again with every later turn.
+    let user = json!({ "role": "user", "content": user_text(turn.first, context.as_ref(), &query) });
 
     let answer = stream(&base, server.key.as_deref(), model, &body, on_delta).await?;
     if answer.is_empty() {
@@ -620,5 +654,22 @@ mod tests {
         let local = serde_json::to_string(&BoundKey { url: "http://127.0.0.1:8080".into(), key: "k".into() }).unwrap();
         assert_eq!(key_for(&local, &url("http://127.0.0.1:8080")).as_deref(), Some("k"));
         assert!(!may_carry_key(&url("http://192.168.1.20:8080")));
+    }
+
+    #[test]
+    fn a_picture_of_the_screen_goes_to_the_model_server_beside_the_text() {
+        let dir = std::env::temp_dir().join(format!("coucou-local-img-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("screen-1.png");
+        std::fs::write(&png, crate::screen::encode_png(&[1, 2, 3], 1, 1)).unwrap();
+        let screen = ChatContext::Screen { name: "screen-1.png".into(), path: png.to_string_lossy().into() };
+        let m = user_message(false, Some(&screen), "What is this?");
+        let parts = m["content"].as_array().expect("text and picture");
+        assert_eq!(parts[0]["type"], "text");
+        assert!(parts[0]["text"].as_str().unwrap().ends_with("What is this?"));
+        assert!(parts[1]["image_url"]["url"].as_str().unwrap().starts_with("data:image/png;base64,"));
+        // Without a picture: plain text, as before.
+        assert_eq!(user_message(false, None, "Hi")["content"], "Hi");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

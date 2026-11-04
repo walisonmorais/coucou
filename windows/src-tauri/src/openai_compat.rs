@@ -87,7 +87,7 @@ fn url(p: &Provider, tail: &str) -> Result<Url, String> {
 fn user_message(first: bool, context: Option<&ChatContext>, query: &str) -> Value {
     let mut prefix = String::new();
     let mut image = None;
-    match context.filter(|_| first) {
+    match chat::for_turn(first, context).as_ref() {
         Some(ChatContext::File { name, path }) => match file_part(path) {
             Some(FilePart::Image(part)) => {
                 image = Some(part);
@@ -99,7 +99,7 @@ fn user_message(first: bool, context: Option<&ChatContext>, query: &str) -> Valu
         Some(ChatContext::Window { app_name, title, url }) => {
             prefix = format!("{}\n\n", chat::window_line(app_name, title, url.as_deref()));
         }
-        None => {}
+        Some(ChatContext::Screen { .. }) | None => {}
     }
     let text = format!("{prefix}{query}");
     match image {

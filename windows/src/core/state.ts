@@ -63,6 +63,8 @@ export interface ChatMessage {
   id: number;
   role: "user" | "assistant";
   content: string;
+  /** A picture of the screen went with this question ("See my screen"). */
+  screen?: boolean;
 }
 
 export type PromptContext =

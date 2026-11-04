@@ -199,6 +199,8 @@ pub struct Request<'a> {
     pub prompt: &'a str,
     pub web: bool,
     pub no_web_policy: Option<&'a Path>,
+    /// A picture in the working folder (attach_image), for the tools that take one.
+    pub image: Option<&'a str>,
 }
 
 /// The prompt as the tool receives it: the system prompt on top.
@@ -245,6 +247,9 @@ fn args(cli: Cli, r: &Request<'_>, prompt_arg: bool) -> Vec<OsString> {
             );
             for feature in ["shell_tool", "unified_exec", "apps", "plugins", "hooks"] {
                 out.extend(["--disable".into(), feature.into()]);
+            }
+            if let Some(image) = r.image {
+                out.extend(["--image".into(), image.into()]);
             }
         }
         Cli::Cursor => {
@@ -493,7 +498,7 @@ pub async fn send(
         ));
     };
     let turn = chat.begin(&format!("subscription:{provider}"));
-    let reads_file = turn.first && matches!(context, Some(ChatContext::File { .. }));
+    let reads_file = matches!(chat::for_turn(turn.first, context.as_ref()), Some(ChatContext::File { .. }));
     let system = chat::system_prompt(!reads_file);
     let text = if cli == Cli::Claude {
         // Reading a dropped file, Claude Code reads it itself and gets no web at all.
@@ -510,20 +515,64 @@ pub async fn send(
         })
         .await?
     } else {
-        let prompt = chat_prompt(&turn.history, turn.first, context.as_ref(), &query);
+        let mut prompt = chat_prompt(&turn.history, turn.first, context.as_ref(), &query);
+        // A picture (the screen, or a dropped one): a copy in the tool's working
+        // folder, where it can open it, and the prompt says so.
+        let image = attach_image(chat::for_turn(turn.first, context.as_ref()).as_ref());
+        if let Some(file) = image.as_deref() {
+            prompt.push_str(&image_note(cli, file));
+        }
         let policy = (cli == Cli::Gemini && reads_file).then(|| {
             let path = settings::local_dir().join("relay").join("gemini-no-web.toml");
             let _ = std::fs::create_dir_all(settings::local_dir().join("relay"));
             let _ = std::fs::write(&path, NO_WEB_POLICY);
             path
         });
-        let request = Request { model: None, system: &system, prompt: &prompt, web: !reads_file, no_web_policy: policy.as_deref() };
+        let request = Request {
+            model: None,
+            system: &system,
+            prompt: &prompt,
+            web: !reads_file,
+            no_web_policy: policy.as_deref(),
+            image: image.as_deref(),
+        };
         ask(cli, &exe, &request).await?
     };
     // The record keeps the file's name, never its contents: later turns search the web.
     let plain = chat::plain_question(turn.first, context.as_ref(), &query);
     chat.commit(&turn, json!({ "role": "user", "content": plain }), json!({ "role": "assistant", "content": text }), &plain, &text);
     Ok(ChatReply { text })
+}
+
+/// The name a picture is copied under in the tools' working folder.
+const ATTACHED: &str = "attached";
+
+/// Copies the turn's picture, if it carries one, into the tools' working
+/// folder as `attached.<ext>`, and returns that name. Text files and PDFs are
+/// not copied: their contents go in the prompt (chat_prompt).
+fn attach_image(context: Option<&ChatContext>) -> Option<String> {
+    let Some(ChatContext::File { path, .. }) = context else { return None };
+    let ext = Path::new(path).extension()?.to_str()?.to_ascii_lowercase();
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp") {
+        return None;
+    }
+    let dir = settings::local_dir().join("relay");
+    std::fs::create_dir_all(&dir).ok()?;
+    let name = format!("{ATTACHED}.{ext}");
+    std::fs::copy(path, dir.join(&name)).ok()?;
+    Some(name)
+}
+
+/// What the prompt says about the picture: Gemini CLI takes it in with `@`,
+/// Codex gets it with `--image`, the others open the file themselves.
+fn image_note(cli: Cli, file: &str) -> String {
+    match cli {
+        Cli::Gemini => format!("\n\nThe picture: @{file}"),
+        Cli::Codex => "\n\nThe picture is attached to this message: look at it before answering.".to_string(),
+        _ => format!(
+            "\n\nThe picture is the file {file} in your current working folder: open it and look at it before answering."
+        ),
+    }
 }
 
 /// One chat turn as a single prompt for the tools other than Claude Code: the
@@ -539,7 +588,7 @@ fn chat_prompt(history: &[Value], first: bool, context: Option<&ChatContext>, qu
         }
         out.push_str("</conversation>\n\nThe user's new message:\n");
     }
-    match context.filter(|_| first) {
+    match chat::for_turn(first, context).as_ref() {
         Some(ChatContext::File { name, path }) => match inline_text(Path::new(path)) {
             Some(body) => out.push_str(&format!("File: {name}\nFile contents:\n{body}\n\n")),
             None => out.push_str(&format!("File: {name} (its contents can't be read here)\n\n")),
@@ -548,7 +597,7 @@ fn chat_prompt(history: &[Value], first: bool, context: Option<&ChatContext>, qu
             out.push_str(&chat::window_line(app_name, title, url.as_deref()));
             out.push_str("\n\n");
         }
-        None => {}
+        Some(ChatContext::Screen { .. }) | None => {}
     }
     out.push_str(query);
     out
@@ -588,7 +637,7 @@ mod tests {
     }
 
     fn request(web: bool) -> Request<'static> {
-        Request { model: None, system: "SYS", prompt: "Hello?", web, no_web_policy: None }
+        Request { model: None, system: "SYS", prompt: "Hello?", web, no_web_policy: None, image: None }
     }
 
     #[test]
