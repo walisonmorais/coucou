@@ -168,3 +168,12 @@ test("standing, the closed pill reads upright: short lines one under another", (
   // A song keeps its title (its letters stand upright in CSS).
   assert.equal(standingClosedText("music", { text: "Song · Artist", dot: null, note: true }, now), "Song · Artist");
 });
+
+test("the chat's model list takes the tallest chat, in a row and in a column", async () => {
+  const { chatPromptHeight, islandSize, PANEL_H } = await import("../src/core/layout.ts");
+  assert.ok(chatPromptHeight(0, true) > chatPromptHeight(0));
+  assert.equal(chatPromptHeight(0, true), chatPromptHeight(30));
+  assert.ok(islandSize("expanded", "prompt", 0, true).h <= PANEL_H);
+  assert.ok(columnSize("prompt", 0, true).h > columnSize("prompt", 0, false).h);
+  assert.ok(columnSize("prompt", 0, true).h <= 560);
+});

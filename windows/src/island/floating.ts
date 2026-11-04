@@ -131,7 +131,8 @@ export function columnSize(view: IslandViewName, chatCount: number, picker: bool
   let card = COLUMN_CARD[view] ?? 200;
   if (view === "question" && picker) card = QUESTION_PICKER_CARD;
   // The chat: Mochi above the conversation, which grows as it does in a row.
-  if (view === "prompt") card = chatPromptHeight(chatCount) + 76;
+  // `picker` there is its model list.
+  if (view === "prompt") card = chatPromptHeight(chatCount, picker) + 76;
   return { w: COLUMN_W, h: CONTENT_TOP + card + BOTTOM };
 }
 

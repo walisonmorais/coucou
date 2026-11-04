@@ -855,11 +855,12 @@ export class Island {
       return { w: this.dictationW, h: NOTCH_H, r: pillRadius(this.floating, NOTCH_H, ROUNDED_CORNER) };
     }
     const picker = State.view === "question" && !!State.pendingApproval?.questions;
+    const chatPicking = State.view === "prompt" && State.chatPicking;
     if (this.inColumn) {
-      const { w, h } = columnSize(State.view, State.chatHistory.length, picker);
+      const { w, h } = columnSize(State.view, State.chatHistory.length, picker || chatPicking);
       return { w, h, r: EXPANDED_CORNER };
     }
-    let { w, h } = islandSize(State.mode, State.view, State.chatHistory.length);
+    let { w, h } = islandSize(State.mode, State.view, State.chatHistory.length, chatPicking);
     if (State.mode === "expanded" && picker) {
       h = QUESTION_PICKER_H;
     }
@@ -1730,6 +1731,6 @@ export class Island {
   }
 
   get chatHeight() {
-    return chatPromptHeight(State.chatHistory.length);
+    return chatPromptHeight(State.chatHistory.length, State.chatPicking);
   }
 }

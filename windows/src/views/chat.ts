@@ -255,6 +255,11 @@ export function buildPrompt(onHeightChange: () => void): ViewHost {
   const picker = buildPicker(() => {
     body.classList.toggle("picking", picker.isOpen);
     drawModelButton();
+    // The island grows to show more of the models, and back once one is picked.
+    if (State.chatPicking !== picker.isOpen) {
+      State.chatPicking = picker.isOpen;
+      onHeightChange();
+    }
   });
   body.append(chipRow, log, picker.el, modelRow, bar);
   void loadSubscriptions().then(() => drawModelButton());

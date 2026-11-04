@@ -55,7 +55,8 @@ export interface ViewLayout {
 // The window is a fixed 720×320 (largest view) like the macOS panel; the island is
 // drawn inside it, glued to the top edge and horizontally centred.
 export const PANEL_W = 720;
-export const PANEL_H = 320;
+/** Room for the chat at its tallest (CHAT_MAX_H), with its model list open. */
+export const PANEL_H = 420;
 
 // No notch on a PC: these are the hidden/compact sizes from docs/SPEC.md.
 export const NOTCH_W = 184;
@@ -109,15 +110,25 @@ export const VIEW_LAYOUTS: Record<IslandViewName, ViewLayout> = {
 /** The question view with options to pick from: room for two rows of them. */
 export const QUESTION_PICKER_H = 200;
 
-/** Chat view grows with the conversation — IslandContainer.chatPromptHeight. */
-export function chatPromptHeight(messageCount: number): number {
-  return Math.min(300, 240 + messageCount * 40);
+/** The chat at first, before any message (Mac: 240; taller here, easier to read). */
+export const CHAT_MIN_H = 300;
+/** The chat at its tallest, and while its model list is open. */
+export const CHAT_MAX_H = 400;
+
+/**
+ * Chat view grows with the conversation — IslandContainer.chatPromptHeight;
+ * the model list takes the tallest chat, so more models show at once.
+ */
+export function chatPromptHeight(messageCount: number, picking = false): number {
+  if (picking) return CHAT_MAX_H;
+  return Math.min(CHAT_MAX_H, CHAT_MIN_H + messageCount * 40);
 }
 
 export function islandSize(
   mode: IslandMode,
   view: IslandViewName,
   chatCount = 0,
+  chatPicking = false,
 ): { w: number; h: number } {
   switch (mode) {
     case "hidden":
@@ -127,7 +138,7 @@ export function islandSize(
     case "compact":
       return { w: COMPACT_W, h: NOTCH_H };
     case "expanded": {
-      const h = view === "prompt" ? chatPromptHeight(chatCount) : VIEW_LAYOUTS[view].height;
+      const h = view === "prompt" ? chatPromptHeight(chatCount, chatPicking) : VIEW_LAYOUTS[view].height;
       return { w: EXPANDED_W, h };
     }
   }
