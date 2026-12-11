@@ -9507,6 +9507,36 @@
       "tr": "Başlat",
       "ko": "시작",
       "ja": "開始"
+    },
+    "Compatibility with mouse software": {
+      "zh-Hans": "兼容鼠标管理软件",
+      "hi": "माउस सॉफ़्टवेयर के साथ संगतता",
+      "es": "Compatibilidad con software del ratón",
+      "ar": "التوافق مع برامج الفأرة",
+      "fr": "Compatibilité avec le logiciel de la souris",
+      "bn": "মাউস সফটওয়্যারের সাথে সামঞ্জস্য",
+      "pt-BR": "Compatibilidade com software do mouse",
+      "ru": "Совместимость с ПО мыши",
+      "id": "Kompatibilitas dengan perangkat lunak mouse",
+      "de": "Kompatibilität mit Maus-Software",
+      "tr": "Fare yazılımıyla uyumluluk",
+      "ko": "마우스 소프트웨어 호환",
+      "ja": "マウス用ソフトウェアとの互換性"
+    },
+    "Logitech Options+, Razer Synapse and other apps that manage a mouse send its buttons again themselves. Turn on to dictate with a button of such a mouse.": {
+      "zh-Hans": "Logitech Options+、Razer Synapse 等鼠标管理软件会自行重新发送鼠标按键。开启后即可用这类鼠标的按键听写。",
+      "hi": "Logitech Options+, Razer Synapse और माउस को संभालने वाले दूसरे ऐप उसके बटन खुद दोबारा भेजते हैं। ऐसे माउस के बटन से डिक्टेट करने के लिए इसे चालू करें।",
+      "es": "Logitech Options+, Razer Synapse y otras apps que gestionan un ratón reenvían ellas mismas sus botones. Actívalo para dictar con un botón de ese ratón.",
+      "ar": "يعيد Logitech Options+ وRazer Synapse وغيرهما من تطبيقات إدارة الفأرة إرسال أزرارها بنفسها. فعّله لتملي بزر من هذه الفأرة.",
+      "fr": "Logitech Options+, Razer Synapse et les autres apps qui gèrent une souris renvoient elles-mêmes ses boutons. Activez pour dicter avec un bouton d'une telle souris.",
+      "bn": "Logitech Options+, Razer Synapse এবং মাউস পরিচালনার অন্য অ্যাপগুলো নিজেরাই মাউসের বোতাম আবার পাঠায়। এমন মাউসের বোতাম দিয়ে ডিক্টেট করতে এটি চালু করুন।",
+      "pt-BR": "O Logitech Options+, o Razer Synapse e outros apps que gerenciam o mouse reenviam os botões dele por conta própria. Ative para ditar com um botão desse mouse.",
+      "ru": "Logitech Options+, Razer Synapse и другие программы для мыши сами повторно отправляют нажатия её кнопок. Включите, чтобы диктовать кнопкой такой мыши.",
+      "id": "Logitech Options+, Razer Synapse, dan aplikasi pengelola mouse lainnya mengirim ulang tombolnya sendiri. Aktifkan untuk mendikte dengan tombol mouse seperti itu.",
+      "de": "Logitech Options+, Razer Synapse und andere Apps, die eine Maus verwalten, senden ihre Tasten selbst erneut. Einschalten, um mit einer Taste einer solchen Maus zu diktieren.",
+      "tr": "Logitech Options+, Razer Synapse ve fareyi yöneten diğer uygulamalar tuşlarını kendileri yeniden gönderir. Böyle bir farenin tuşuyla dikte etmek için açın.",
+      "ko": "Logitech Options+, Razer Synapse 등 마우스 관리 앱은 버튼 입력을 직접 다시 보냅니다. 이런 마우스의 버튼으로 받아쓰려면 켜세요.",
+      "ja": "Logitech Options+ や Razer Synapse などのマウス管理アプリは、ボタン入力を自分で送り直します。そうしたマウスのボタンで音声入力するにはオンにします。"
     }
   }
 }

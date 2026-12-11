@@ -61,6 +61,8 @@ export interface FlowPrefs {
   muteOthers: boolean;
   /** One short press of the key starts hands-free dictation, instead of two. */
   oneTapHandsFree: boolean;
+  /** The mouse's buttons count when its software (Logi Options+, Razer Synapse…) sends them again (Windows). */
+  mouseSoftware?: boolean;
 }
 
 export type ModelState =

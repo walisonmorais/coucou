@@ -49,8 +49,54 @@ const BY_SCAN: u32 = 0x1_0000;
 const fn scan(code: u32, extended: bool) -> u32 {
     BY_SCAN | (extended as u32) << 8 | code
 }
-/// Injected by another program (LLMHF_INJECTED).
+/// Injected by another program (LLMHF_INJECTED). The mouse's own software
+/// (Logi Options+ for an MX Master, Razer Synapse…) takes its buttons from the
+/// driver and sends them again this way: such a click counts only with the
+/// compatibility switch on (Flow Settings → Keys).
 const MOUSE_INJECTED: u32 = 0x1;
+static MOUSE_SOFTWARE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a mouse button sent again by the mouse's software counts. Read at
+/// each click: changing it needs no new hook.
+pub fn set_mouse_software(on: bool) {
+    MOUSE_SOFTWARE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The first button presses of a listener go to the log, with who sent them
+/// and how long they were held: a mouse whose software sends the press and
+/// the release at once can't be held, and the log says so.
+static MOUSE_LOGGED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const MOUSE_LOG_LIMIT: u32 = 12;
+static MOUSE_DOWN_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+fn log_mouse(vk: u32, down: bool, injected: bool, counted: bool) {
+    use std::sync::atomic::Ordering;
+    let held = if down {
+        *MOUSE_DOWN_AT.lock().unwrap() = Some(Instant::now());
+        None
+    } else {
+        MOUSE_DOWN_AT.lock().unwrap().take().map(|t| t.elapsed())
+    };
+    if MOUSE_LOGGED.fetch_add(1, Ordering::Relaxed) >= MOUSE_LOG_LIMIT {
+        return;
+    }
+    let button = match vk {
+        VK_MBUTTON => "MouseMiddle",
+        VK_XBUTTON1 => "MouseBack",
+        _ => "MouseForward",
+    };
+    let from = match (injected, counted) {
+        (false, _) => "from the mouse",
+        (true, true) => "sent by the mouse's software",
+        (true, false) => "sent by the mouse's software, left alone: turn on the compatibility with mouse software",
+    };
+    let line = match held {
+        Some(d) => format!("flow: {button} up {from}, held {} ms", d.as_millis()),
+        None => format!("flow: {button} {} {from}", if down { "down" } else { "up" }),
+    };
+    // Never from inside the hook: writing the log takes time Windows doesn't give it.
+    std::thread::spawn(move || crate::log::line(line));
+}
 /// Unassigned: pressed and released by Coucou so a held Alt or Win, once let
 /// go, opens neither the app's menu bar nor the Start menu.
 const VK_MASK: u16 = 0xE8;
@@ -185,7 +231,9 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
 unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code >= 0 {
         let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
-        if info.flags & MOUSE_INJECTED == 0 {
+        // Coucou never sends a mouse button itself, so an injected one is the
+        // user's too, through their mouse's software: it counts when the switch says so.
+        {
             let message = wparam.0 as u32;
             let vk = match message {
                 WM_MBUTTONDOWN | WM_MBUTTONUP => Some(VK_MBUTTON),
@@ -199,7 +247,10 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
             let watched = vk.is_some_and(|vk| WATCH.lock().unwrap().as_ref().is_some_and(|w| w.vks.contains(&vk)));
             if let (Some(vk), true) = (vk, watched) {
                 let down = matches!(message, WM_MBUTTONDOWN | WM_XBUTTONDOWN);
-                if on_key(vk, vk, down, !down) {
+                let injected = info.flags & MOUSE_INJECTED != 0;
+                let counted = !injected || MOUSE_SOFTWARE.load(std::sync::atomic::Ordering::Relaxed);
+                log_mouse(vk, down, injected, counted);
+                if counted && on_key(vk, vk, down, !down) {
                     return LRESULT(1);
                 }
             }
@@ -287,6 +338,7 @@ pub fn listen(codes: &[String], tx: Sender<(KeyEvent, Instant)>) -> Result<KeyLi
     let modifier: Vec<bool> = codes.iter().map(|c| is_modifier_code(c)).collect();
     let masks = vks.iter().any(|&v| matches!(v, VK_LMENU | VK_LWIN | VK_RWIN));
     let mouse = vks.iter().any(|&v| matches!(v, VK_MBUTTON | VK_XBUTTON1 | VK_XBUTTON2));
+    MOUSE_LOGGED.store(0, std::sync::atomic::Ordering::Relaxed);
     *WATCH.lock().unwrap() = Some(Watch { combo: Combo::new(vks.len()), vks, modifier, masks });
     *SINK.lock().unwrap() = Some(tx);
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<u32, String>>();

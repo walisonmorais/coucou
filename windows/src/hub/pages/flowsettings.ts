@@ -89,6 +89,12 @@ export async function flowSettingsPage(page: HTMLElement, ctx: HubContext) {
           p.keyCombo = combo;
         }).then(() => ctx.navigate("flowsettings")))),
     divider(),
+    ...(status.platform === "windows" ? [
+      row(t("Compatibility with mouse software"),
+        t("Logitech Options+, Razer Synapse and other apps that manage a mouse send its buttons again themselves. Turn on to dictate with a button of such a mouse."),
+        toggle(prefs.mouseSoftware === true, (on) => void ctx.setPrefs((p) => (p.mouseSoftware = on)))),
+      divider(),
+    ] : []),
     // Redrawn: the pill's own rows below follow this switch.
     row(t("Show in Mochi's pill"), t("When the island is the floating pill, the dictation, a call being recorded and their messages show in it, next to Mochi, instead of a pill of their own."), toggle(prefs.inIsland, (on) => void ctx.setPrefs((p) => (p.inIsland = on)).then(() => ctx.navigate("flowsettings")))),
     divider(),

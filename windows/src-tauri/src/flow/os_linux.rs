@@ -87,6 +87,9 @@ impl Drop for KeyListener {
     }
 }
 
+/// The mouse's buttons are not watched on Linux: nothing to let in.
+pub fn set_mouse_software(_on: bool) {}
+
 pub fn keys_supported() -> Result<(), &'static str> {
     if is_wayland() {
         Err("wayland")

@@ -118,6 +118,9 @@ pub struct Prefs {
     pub voice_gender: String,
     /// One short press of the key starts hands-free dictation, instead of two.
     pub one_tap_hands_free: bool,
+    /// The mouse's buttons also count when its software (Logi Options+, Razer
+    /// Synapse…) sends them again rather than the mouse itself (Windows).
+    pub mouse_software: bool,
 }
 
 impl Default for Prefs {
@@ -141,6 +144,7 @@ impl Default for Prefs {
             voice_output: "system".into(),
             voice_gender: "female".into(),
             one_tap_hands_free: false,
+            mouse_software: false,
         }
     }
 }
