@@ -18,7 +18,14 @@ function minutes(note: Note): number {
 }
 
 export async function notesPage(page: HTMLElement, ctx: HubContext) {
-  let state: NotesState = (await FlowBridge.notes()) ?? { notes: [], recording: null, working: [] };
+  let state: NotesState = (await FlowBridge.notes()) ?? { notes: [], recording: null, working: [], progress: {} };
+  /** " 42 %": how far a transcript is, in the page's language; nothing before the first number. */
+  const progressText = (id: string): string => {
+    const percent = state.progress?.[id];
+    return percent == null ? "" : ` ${new Intl.NumberFormat(lang(), { style: "percent" }).format(percent / 100)}`;
+  };
+  /** The detail's "writing the transcript" line, to update its number in place. */
+  let writingLabel: HTMLElement | null = null;
   let selected: string | null = state.recording ?? state.notes[0]?.id ?? null;
   let tab: "summary" | "transcript" = "summary";
   let startError = "";
@@ -89,7 +96,7 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
       const meta = n.status === "recording"
         ? t("Recording…")
         : state.working.includes(n.id) || n.status === "processing"
-          ? t("writing…")
+          ? `${t("writing…")}${progressText(n.id)}`
           : n.status === "failed"
             ? t("failed")
             : `${new Date(n.start).toLocaleTimeString(lang(), { hour: "2-digit", minute: "2-digit" })} · ${t("{0} min", { 0: minutes(n) })}`;
@@ -106,6 +113,7 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
 
   function drawDetail() {
     clear(detail);
+    writingLabel = null;
     const note = state.notes.find((n) => n.id === selected);
     if (!note) {
       detail.append(emptyState(t("Your calls will show here. Click Record a call when one starts."), "sleeping", "#3B9EFF"));
@@ -212,7 +220,11 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
       return;
     }
     if (note.status === "processing" || state.working.includes(note.id) && note.lines.length === 0) {
-      detail.append(emptyState(t("Coucou is writing the transcript, person by person…"), "working", "#3B9EFF"));
+      const writing = emptyState(`${t("Coucou is writing the transcript, person by person…")}${progressText(note.id)}`, "working", "#3B9EFF");
+      // emptyState: Mochi's canvas, then the line.
+      writingLabel = (writing.children[writing.children.length - 1] as HTMLElement | undefined) ?? null;
+      if (writingLabel) writingLabel.dataset.note = note.id;
+      detail.append(writing);
       return;
     }
     if (note.error && note.status !== "failed") detail.append(h("div", { class: "hub-warn", text: note.error }));
@@ -279,6 +291,15 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
   drawList();
   drawDetail();
   const unlisten = await onEvent<string>("notes-changed", () => void reload());
+  // The transcript's percentage: the list and the line under Mochi, without drawing the page again.
+  const unlistenProgress = await onEvent<{ id: string; percent: number }>("notes-progress", ({ id, percent }) => {
+    state.progress = { ...state.progress, [id]: percent };
+    drawList();
+    // drawDetail forgets the line whenever it draws again: one kept here is on the page.
+    if (writingLabel && writingLabel.dataset.note === id) {
+      writingLabel.textContent = `${t("Coucou is writing the transcript, person by person…")}${progressText(id)}`;
+    }
+  });
   // The recording's clock in the list.
   const timer = window.setInterval(() => {
     if (!state.recording) return;
@@ -291,6 +312,7 @@ export async function notesPage(page: HTMLElement, ctx: HubContext) {
   ctx.onLeave = () => {
     left = true;
     unlisten();
+    unlistenProgress();
     window.clearInterval(timer);
   };
 }

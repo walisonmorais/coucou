@@ -11,6 +11,7 @@ pub mod builder;
 #[cfg(windows)]
 mod export;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -133,6 +134,8 @@ pub struct NoteTaker {
     recording: Mutex<Option<Recording>>,
     /// Notes whose transcript or summary is being written.
     working: Mutex<Vec<String>>,
+    /// How far each transcript being written is, 0…100.
+    progress: Mutex<HashMap<String, u8>>,
     starting: AtomicBool,
 }
 
@@ -223,6 +226,7 @@ pub fn setup(app: &AppHandle) {
         notes: Mutex::new(notes),
         recording: Mutex::new(None),
         working: Mutex::new(Vec::new()),
+        progress: Mutex::new(HashMap::new()),
         starting: AtomicBool::new(false),
     });
     app.manage(taker.clone());
@@ -443,13 +447,50 @@ pub fn shutdown(app: &AppHandle) {
     });
 }
 
-fn words_in(path: &std::path::Path) -> Result<(Vec<TimedWord>, Vec<f32>), String> {
+fn samples_of(path: &std::path::Path) -> Result<Vec<f32>, String> {
     if !path.exists() {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(Vec::new());
     }
-    let samples = audio::read_wav(path).map_err(|e| e.to_string())?;
-    let transcript = speech::transcribe(&samples).ok_or_else(|| t("Download the voice model first, in Coucou → Settings → Recognition."))?;
-    Ok((transcript.words, samples))
+    audio::read_wav(path).map_err(|e| e.to_string())
+}
+
+/// The words of `samples`, telling `progress` how many samples are done after each piece.
+fn words_of(samples: &[f32], progress: impl FnMut(usize, usize)) -> Result<Vec<TimedWord>, String> {
+    if samples.is_empty() {
+        return Ok(Vec::new());
+    }
+    let transcript = speech::transcribe_with_progress(samples, progress)
+        .ok_or_else(|| t("Download the voice model first, in Coucou → Settings → Recognition."))?;
+    Ok(transcript.words)
+}
+
+/// Where the transcript stops counting: telling the voices apart takes the rest.
+const TRANSCRIBED_PERCENT: f64 = 90.0;
+
+/// How far a transcript is, 0…`TRANSCRIBED_PERCENT`: the samples of both
+/// recordings already turned into words, out of all of them.
+fn transcript_percent(done: usize, total: usize) -> u8 {
+    if total == 0 {
+        return 0;
+    }
+    let share = (done.min(total) as f64) / (total as f64);
+    (share * TRANSCRIBED_PERCENT).floor() as u8
+}
+
+impl NoteTaker {
+    /// Keeps how far `id`'s transcript is, and tells the Coucou window when the number changes.
+    fn set_progress(&self, app: &AppHandle, id: &str, percent: u8) {
+        let changed = self.progress.lock().unwrap().insert(id.to_string(), percent) != Some(percent);
+        if changed {
+            let _ = app.emit_to(crate::HUB_LABEL, "notes-progress", NoteProgress { id: id.to_string(), percent });
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct NoteProgress {
+    id: String,
+    percent: u8,
 }
 
 /// Writes the transcript from the recordings, then the summary, then deletes the audio.
@@ -472,6 +513,7 @@ fn process(app: &AppHandle, id: &str) {
         });
     }
     taker.working.lock().unwrap().retain(|w| w != id);
+    taker.progress.lock().unwrap().remove(id);
     if result.is_ok() {
         let engine = crate::flow::get(app).map(|f| f.store.lock().unwrap().prefs.summary_engine).unwrap_or_default();
         if engine != SummaryEngine::Off && (engine != SummaryEngine::Claude || crate::flow::cleanup::has_key()) {
@@ -498,8 +540,16 @@ fn transcript(app: &AppHandle, taker: &Arc<NoteTaker>, id: &str) -> Result<(), S
         return Err(t("The recording of this call is gone."));
     }
     let me = t("Me");
-    let (mine, mic_samples) = words_in(&mic_path)?;
-    let (theirs, system_samples) = words_in(&system_path)?;
+    let mic_samples = samples_of(&mic_path)?;
+    let system_samples = samples_of(&system_path)?;
+    // One percentage for both recordings: the microphone first, then the computer's sound.
+    let total = mic_samples.len() + system_samples.len();
+    taker.set_progress(app, id, 0);
+    let mine = words_of(&mic_samples, |done, _| taker.set_progress(app, id, transcript_percent(done, total)))?;
+    let heard = mic_samples.len();
+    let theirs = words_of(&system_samples, |done, _| taker.set_progress(app, id, transcript_percent(heard + done, total)))?;
+    // The words are written; telling the voices apart is the last step.
+    taker.set_progress(app, id, TRANSCRIBED_PERCENT as u8);
     let built = if theirs.len() >= 5 {
         // A call: you on the microphone, the others on the computer's sound.
         let turns = speech::diarize(&system_samples);
@@ -653,6 +703,8 @@ pub struct NotesState {
     notes: Vec<Note>,
     recording: Option<String>,
     working: Vec<String>,
+    /// How far each transcript being written is, 0…100.
+    progress: HashMap<String, u8>,
 }
 
 #[tauri::command]
@@ -661,6 +713,7 @@ pub fn notes_state(taker: State<Arc<NoteTaker>>) -> NotesState {
         notes: taker.notes.lock().unwrap().clone(),
         recording: taker.recording.lock().unwrap().as_ref().map(|r| r.id.clone()),
         working: taker.working.lock().unwrap().clone(),
+        progress: taker.progress.lock().unwrap().clone(),
     }
 }
 
@@ -786,5 +839,20 @@ mod auto_stop_tests {
         assert_eq!(auto_stop(min(60), min(15)), Some(AutoStop::Silence));
         assert_eq!(auto_stop(min(240), min(1)), Some(AutoStop::Length));
         assert_eq!(auto_stop(min(14), min(14)), None);
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+
+    #[test]
+    fn the_percentage_counts_both_recordings_and_stops_before_the_voices() {
+        assert_eq!(transcript_percent(0, 0), 0);
+        assert_eq!(transcript_percent(0, 1_000), 0);
+        assert_eq!(transcript_percent(500, 1_000), 45);
+        assert_eq!(transcript_percent(1_000, 1_000), TRANSCRIBED_PERCENT as u8);
+        // A piece past the end never goes beyond what the words are worth.
+        assert_eq!(transcript_percent(1_200, 1_000), TRANSCRIBED_PERCENT as u8);
     }
 }
