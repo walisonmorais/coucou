@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { comboFromKeys, knownCode } from "../src/hub/keys.ts";
+import { comboFromKeys, knownCode, mouseCode } from "../src/hub/keys.ts";
 import { keyLabel } from "../src/hub/ui.ts";
 import { flowKeyId } from "../src/core/flow.ts";
 import { setLanguage } from "../src/i18n/i18n.ts";
@@ -11,11 +11,19 @@ import { setLanguage } from "../src/i18n/i18n.ts";
 test("the keys held become a shortcut: modifiers first, known keys only, four at most", () => {
   assert.deepEqual(comboFromKeys(["KeyF", "ShiftLeft", "AltLeft"]), ["AltLeft", "ShiftLeft", "KeyF"]);
   assert.deepEqual(comboFromKeys(["ControlLeft"]), ["ControlLeft"]);
-  assert.deepEqual(comboFromKeys(["Numpad5", "KeyQ"]), ["KeyQ"]);
+  assert.deepEqual(comboFromKeys(["Numpad5", "KeyQ"]), ["Numpad5", "KeyQ"]);
+  assert.deepEqual(comboFromKeys(["Escape", "Hyper", "KeyQ"]), ["KeyQ"]);
   assert.deepEqual(comboFromKeys(["ControlLeft", "AltLeft", "ShiftLeft", "MetaLeft", "KeyF"]), ["ControlLeft", "AltLeft", "ShiftLeft", "MetaLeft"]);
   assert.equal(knownCode("F13"), true);
   assert.equal(knownCode("F25"), false);
-  assert.equal(knownCode("Enter"), false);
+  assert.equal(knownCode("Enter"), true);
+  assert.equal(knownCode("Escape"), false);
+  // The mouse's middle and side buttons: "Mouse 5" is the forward one.
+  assert.equal(knownCode("MouseForward"), true);
+  assert.equal(mouseCode(4), "MouseForward");
+  assert.equal(mouseCode(3), "MouseBack");
+  assert.equal(mouseCode(0), null);
+  assert.equal(mouseCode(2), null);
 });
 
 test("a key is written the way it is printed", () => {
@@ -43,4 +51,12 @@ test("mapComboToFlowKey maps standard keys and custom keys correctly", async () 
   assert.deepEqual(mapComboToFlowKey(["ControlLeft", "MetaLeft"]), { key: "left_ctrl_super", combo: ["ControlLeft", "MetaLeft"] });
   assert.deepEqual(mapComboToFlowKey(["F8"]), { key: "custom", combo: ["F8"] });
   assert.deepEqual(mapComboToFlowKey(["AltLeft", "KeyD"]), { key: "custom", combo: ["AltLeft", "KeyD"] });
+});
+
+test("the mouse's buttons and the other keys have their names", () => {
+  setLanguage("en");
+  assert.equal(keyLabel("custom:MouseForward"), "Mouse 5");
+  assert.equal(keyLabel("custom:ControlLeft+MouseBack"), "Ctrl + Mouse 4");
+  assert.equal(keyLabel("custom:Numpad5"), "Num 5");
+  assert.equal(keyLabel("custom:ArrowUp"), "↑");
 });

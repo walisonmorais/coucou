@@ -6,7 +6,7 @@ import { h, clear } from "../../views/dom";
 import { t } from "../../i18n/i18n";
 import { onEvent } from "../../core/bridge";
 import { FlowBridge, flowKeyId, type Edge, type FlowKey, type FlowPrefs, type ModelsStatus } from "../../core/flow";
-import { comboFromKeys, MODIFIERS } from "../keys";
+import { comboFromKeys, MODIFIERS, mouseCode } from "../keys";
 import type { HubContext } from "../shell";
 import { pageSave } from "../save";
 import { anchor, button, card, divider, keyKeycap, keycap, keyLabel, label, number, row, segmented, select, toggle } from "../ui";
@@ -273,12 +273,31 @@ function dictationKeyControl(
   let held = new Set<string>();
   let seen: string[] = [];
 
-  const stop = () => {
+  // The mouse's middle and side buttons count as keys (Windows: the Linux
+  // listener reads the keyboard alone). Left and right clicks never do.
+  const withMouse = platform === "windows";
+
+  const unlisten = () => {
     window.removeEventListener("keydown", down, true);
     window.removeEventListener("keyup", up, true);
+    window.removeEventListener("mousedown", mouseDown, true);
+    window.removeEventListener("mouseup", mouseUp, true);
+    window.removeEventListener("auxclick", swallow, true);
     window.removeEventListener("blur", stop, true);
+  };
+
+  const stop = () => {
+    unlisten();
     cap.classList.remove("recording");
     cap.textContent = keyLabel(flowKeyId(prefs), platform);
+  };
+
+  const press = (code: string) => {
+    held.add(code);
+    seen = comboFromKeys([...held]);
+    if (seen.length) {
+      cap.textContent = keyLabel(`custom:${seen.join("+")}`, platform);
+    }
   };
 
   const down = (e: KeyboardEvent) => {
@@ -288,21 +307,41 @@ function dictationKeyControl(
       stop();
       return;
     }
-    held.add(e.code);
-    seen = comboFromKeys([...held]);
-    if (seen.length) {
-      cap.textContent = keyLabel(`custom:${seen.join("+")}`, platform);
+    press(e.code);
+  };
+
+  // The back and forward buttons would otherwise move the page.
+  const swallow = (e: MouseEvent) => {
+    if (mouseCode(e.button)) {
+      e.preventDefault();
+      e.stopPropagation();
     }
+  };
+
+  const mouseDown = (e: MouseEvent) => {
+    const code = mouseCode(e.button);
+    if (!code) return;
+    swallow(e);
+    press(code);
+  };
+
+  const mouseUp = (e: MouseEvent) => {
+    const code = mouseCode(e.button);
+    if (!code) return;
+    swallow(e);
+    release(code);
   };
 
   const up = (e: KeyboardEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    held.delete(e.code);
+    release(e.code);
+  };
+
+  const release = (code: string) => {
+    held.delete(code);
     if (held.size > 0) return;
-    window.removeEventListener("keydown", down, true);
-    window.removeEventListener("keyup", up, true);
-    window.removeEventListener("blur", stop, true);
+    unlisten();
     cap.classList.remove("recording");
     if (seen.length) {
       const mapped = mapComboToFlowKey(seen);
@@ -323,6 +362,11 @@ function dictationKeyControl(
     cap.textContent = t("Press the keys…");
     window.addEventListener("keydown", down, true);
     window.addEventListener("keyup", up, true);
+    if (withMouse) {
+      window.addEventListener("mousedown", mouseDown, true);
+      window.addEventListener("mouseup", mouseUp, true);
+      window.addEventListener("auxclick", swallow, true);
+    }
     window.addEventListener("blur", stop, true);
   });
 

@@ -164,9 +164,18 @@ export function codeLabel(code: string, platform: "windows" | "linux" = "windows
   if (code.startsWith("Meta")) return platform === "windows" ? "Win" : "Super";
   if (code.startsWith("Key")) return code.slice(3);
   if (code.startsWith("Digit")) return code.slice(5);
+  if (/^Numpad[0-9]$/.test(code)) return `Num ${code.slice(6)}`;
   const named: Record<string, string> = {
     Space: t("Space"), Backquote: "`", Insert: "Inser", Pause: "Pause", ScrollLock: "Scroll Lock",
     CapsLock: "Caps Lock", ContextMenu: "Menu",
+    Tab: "Tab", Enter: "Enter", Backspace: "Backspace", Delete: "Del", Home: "Home", End: "End",
+    PageUp: "PgUp", PageDown: "PgDn", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→",
+    NumLock: "Num Lock", PrintScreen: "PrtSc",
+    Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'",
+    Comma: ",", Period: ".", Slash: "/", IntlBackslash: "\\", IntlRo: "/",
+    NumpadMultiply: "Num *", NumpadAdd: "Num +", NumpadSubtract: "Num -", NumpadDecimal: "Num .",
+    NumpadDivide: "Num /", NumpadEnter: "Num Enter",
+    MouseMiddle: "Mouse 3", MouseBack: "Mouse 4", MouseForward: "Mouse 5",
   };
   return named[code] ?? code;
 }

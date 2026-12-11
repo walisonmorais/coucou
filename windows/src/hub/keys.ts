@@ -4,11 +4,27 @@
 export const MAX_COMBO = 4;
 
 export const MODIFIERS = ["ControlLeft", "ControlRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight", "MetaLeft", "MetaRight"];
-const OTHERS = ["Space", "Backquote", "Insert", "Pause", "ScrollLock", "CapsLock", "ContextMenu"];
+const OTHERS = [
+  "Space", "Backquote", "Insert", "Pause", "ScrollLock", "CapsLock", "ContextMenu",
+  "Tab", "Enter", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown",
+  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "NumLock", "PrintScreen",
+  "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Semicolon", "Quote",
+  "Comma", "Period", "Slash", "IntlBackslash", "IntlRo",
+  "NumpadMultiply", "NumpadAdd", "NumpadSubtract", "NumpadDecimal", "NumpadDivide", "NumpadEnter",
+];
+
+/** The mouse's middle, back ("Mouse 4") and forward ("Mouse 5") buttons: Windows only. */
+export const MOUSE_CODES = ["MouseMiddle", "MouseBack", "MouseForward"];
+
+/** MouseEvent.button → its name in a shortcut; the left and right buttons are never one. */
+export function mouseCode(button: number): string | null {
+  return button === 1 ? "MouseMiddle" : button === 3 ? "MouseBack" : button === 4 ? "MouseForward" : null;
+}
 
 export function knownCode(code: string): boolean {
-  return MODIFIERS.includes(code) || OTHERS.includes(code) ||
-    /^Key[A-Z]$/.test(code) || /^Digit[0-9]$/.test(code) || /^F([1-9]|1[0-9]|2[0-4])$/.test(code);
+  return MODIFIERS.includes(code) || OTHERS.includes(code) || MOUSE_CODES.includes(code) ||
+    /^Key[A-Z]$/.test(code) || /^Digit[0-9]$/.test(code) || /^Numpad[0-9]$/.test(code) ||
+    /^F([1-9]|1[0-9]|2[0-4])$/.test(code);
 }
 
 /**
