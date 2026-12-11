@@ -52,6 +52,7 @@ test("the catalog holds the Mac's pills and the Windows and Linux agents", () =>
     ["integration_portfolio", "Portfolio", "#FFD700", "service", "Integration"],
     ["integration_mail", "Mail", "#2F8CFF", "service", "Integration"],
     ["integration_whatsapp", "WhatsApp", "#25D366", "service", "Integration"],
+    ["integration_yandex_music", "Yandex Music", "#FFEE00", "service", "Integration"],
   ];
   assert.deepEqual(
     PILL_CATALOG.filter((p) => !["integration_gitlab", "integration_gitea", "integration_nowplaying", "integration_focus"].includes(p.id))
@@ -124,7 +125,24 @@ test("this build leaves out what only macOS has", () => {
   // Now Playing reads the Windows media controls.
   assert.ok(windows.includes("integration_nowplaying"));
   assert.ok(!linux.includes("integration_nowplaying"));
-  assert.deepEqual(linux, windows.filter((id) => id !== "integration_mail" && id !== "integration_nowplaying"));
+  // Yandex Music: the Windows media controls only; it has no Linux client.
+  assert.ok(windows.includes("integration_yandex_music"));
+  assert.ok(!linux.includes("integration_yandex_music"));
+  assert.deepEqual(linux, windows.filter((id) => id !== "integration_mail" && id !== "integration_nowplaying" && id !== "integration_yandex_music"));
+});
+
+test("Yandex Music: a Windows-only service with nothing to set up", () => {
+  const def = pillDefinition("integration_yandex_music");
+  assert.equal(def.support, "windows");
+  assert.deepEqual(def.connect, { kind: "none" });
+  assert.equal(def.category, "service");
+  assert.equal(def.color, "#FFEE00");
+  assert.ok(!isComingSoon("integration_yandex_music"));
+  assert.ok(!isHookPill("integration_yandex_music"));
+  assert.ok(!mainPillChoices("windows").some((p) => p.id === "integration_yandex_music"));
+  const empty = { mainPill: "integration_claude", activeIntegrations: [] };
+  assert.deepEqual(toggleDeclared(empty, "integration_yandex_music", "windows"), ["integration_yandex_music"]);
+  assert.equal(toggleDeclared(empty, "integration_yandex_music", "linux"), null);
 });
 
 test("Spotify: a service on both systems with nothing to set up", () => {

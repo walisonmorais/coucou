@@ -17,8 +17,7 @@ registerHooks({ load(url, context, nextLoad) {
   }).outputText };
 } });
 document.addEventListener = () => {};
-// The hero listens on the window since main's animated bands (a1fbbef).
-window.addEventListener = () => {};
+window.addEventListener ??= () => {};
 document.documentElement = { lang: "en" };
 document.visibilityState = "hidden";
 globalThis.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} };
