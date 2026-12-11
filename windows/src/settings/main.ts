@@ -20,6 +20,13 @@ import {
   sanitizeDeclared, toggleDeclared, type PillDefinition,
 } from "../core/pills";
 import { h, clear } from "../views/dom";
+import { drawWardrobeIcon } from "../mochi/skin-outfits";
+import { loadUserSkins } from "../mochi/skin-loader";
+import { isSkinSelection, onSkinsChange, skinLabel, skinSelections } from "../mochi/skins";
+import {
+  OUTFIT_KEYS, OUTFIT_SELECTIONS, WARDROBE_STRINGS, parseOutfit, seasonalOutfit, wardrobeHeader,
+  type OutfitSelection,
+} from "../mochi/wardrobe";
 import { startHub, type PageId } from "../hub/shell";
 import { FLOW_PAGE_RENDERERS } from "../hub/pages";
 import { anchor, button as hubButton, card, divider, label, row } from "../hub/ui";
@@ -70,6 +77,12 @@ function toggle(on: boolean, onChange: (v: boolean) => void): HTMLElement {
     onChange(next);
   });
   return el;
+}
+
+/** Shows a switch made by toggle() as on or off, without calling its onChange. */
+function setSwitch(el: HTMLElement, on: boolean) {
+  el.classList.toggle("on", on);
+  el.setAttribute("aria-pressed", String(on));
 }
 
 // ── Changes to Claude Code's settings.json ────────────────────────────────────
@@ -226,12 +239,24 @@ function claudeSection(status: HookStatus): HTMLElement[] {
           text: t("coucou-hook.exe is not in place yet. Restart Coucou; if it still fails, build it with `cargo build -p coucou-hook`."),
         }),
       ] : []),
+      ...(status.relayError ? [
+        divider(),
+        h("div", {
+          class: "notice warn",
+          text: t("The hook relay could not start ({error}). Hooks will not reach Coucou.", { error: status.relayError }),
+        }),
+      ] : []),
     ));
 
     container.append(label("Claude Code"), claudeCard);
   }
 
   draw();
+  void onEvent<string | null>("pipe-error", (err) => {
+    if (!container.isConnected) return;
+    status.relayError = err ?? null;
+    redraw();
+  });
   return [container];
 }
 
@@ -912,6 +937,8 @@ const INTEGRATIONS: IntegrationDef[] = [
     hint: N_("A focus timer in the island: 25 minutes of focus, then a 5-minute break (15 after every fourth round). Mochi naps on breaks.") },
   { id: "integration_crypto", name: "Crypto", color: "#F7931A", fields: [] },
   { id: "integration_portfolio", name: "Portfolio", color: "#FFD700", fields: [] },
+  // Nothing to enter: Yandex Music is read from the OS (src-tauri/src/yandex_music.rs).
+  { id: "integration_yandex_music", name: N_("Yandex Music"), color: "#FFEE00", fields: [] },
 ];
 
 const MAX_ACTIVE = MAX_DECLARED;
@@ -987,6 +1014,14 @@ function integrationsSection(present: Record<string, boolean>): HTMLElement[] {
         if (spotifyNote) spotifyNote.textContent = ok === false ? t("Not installed") : "";
       });
     }
+    if (def.id === "integration_yandex_music") {
+      // Same as Spotify's row: said only when there is no Yandex Music to launch.
+      const hint = h("div", { class: "hint", style: "padding-top:5px" });
+      rows.append(hint);
+      void Bridge.yandexMusicInstalled().then((ok) => {
+        hint.textContent = ok === false ? t("Not installed") : "";
+      });
+    }
 
     const detailText = def.hint ? t(def.hint) : null;
     const detailEl = h("div", { style: "display:flex;flex-direction:column;gap:2px" });
@@ -1033,6 +1068,12 @@ function whatsappSections(): HTMLElement[] {
 }
 
 // ── General section ───────────────────────────────────────────────────────────
+
+/**
+ * Puts the General fields back in line with the settings after a change made
+ * elsewhere (the island's own settings change sound, volume and auto-close).
+ */
+let generalSync: (() => void) | null = null;
 
 function generalSection(): HTMLElement[] {
   const volume = h("input", {
@@ -1114,6 +1155,22 @@ function generalSection(): HTMLElement[] {
     void save();
   });
 
+  const sound = toggle(settings.soundEnabled, (v) => { settings.soundEnabled = v; void save(); });
+  const openOnHover = toggle(settings.openOnHover, (v) => { settings.openOnHover = v; void save(); });
+  const autostart = toggle(settings.autostart, (v) => { settings.autostart = v; void save(); });
+  generalSync = () => {
+    setSwitch(sound, settings.soundEnabled);
+    setSwitch(openOnHover, settings.openOnHover);
+    setSwitch(autostart, settings.autostart);
+    // A field being edited keeps what is in it; it catches up when it is left.
+    if (document.activeElement !== volume) volume.value = String(settings.soundVolume);
+    if (document.activeElement !== autoClose) {
+      autoClose.value = String(Math.round(settings.autoCloseInterval));
+    }
+  };
+  volume.addEventListener("blur", () => generalSync?.());
+  autoClose.addEventListener("blur", () => generalSync?.());
+
   const canFloat = navigator.userAgent.includes("Windows");
   const style = h("select", { class: "hub-select" }) as HTMLSelectElement;
   style.append(
@@ -1175,7 +1232,7 @@ function generalSection(): HTMLElement[] {
   });
 
   const soundCard = anchor("general.sound", card(
-    row(t("Sound"), null, h("div", { style: "display:flex;align-items:center;gap:12px" }, toggle(settings.soundEnabled, (v) => { settings.soundEnabled = v; void save(); }), volume)),
+    row(t("Sound"), null, h("div", { style: "display:flex;align-items:center;gap:12px" }, sound, volume)),
     divider(),
     row(t("Open sounds folder"), t("Drop a file named like one of Mochi's sounds (finish.wav, approval.mp3, greet.m4a…) in the sounds folder to replace it, then Reload."), h("div", { style: "display:flex;align-items:center;gap:8px" }, soundsFolder, reloadSounds, customCount)),
     divider(),
@@ -1183,13 +1240,15 @@ function generalSection(): HTMLElement[] {
   ));
 
   const islandCard = anchor("general.behavior", card(
-    row(t("Open on hover"), t("Hovering the island opens it; it folds again shortly after the pointer leaves. Click inside to keep it open."), toggle(settings.openOnHover, (v) => { settings.openOnHover = v; void save(); })),
+    row(t("Open on hover"), t("Hovering the island opens it; it folds again shortly after the pointer leaves. Click inside to keep it open."), openOnHover),
     divider(),
     row(t("Show clock in the island"), t("The date and the time in the middle of the island when it is compact."), toggle(settings.showClock, (v) => { settings.showClock = v; void save(); })),
     divider(),
     row(t("Closed island shows"), t("A PC has no notch: once closed, a small island stays at the top of the screen. Hover it to bring Coucou back. Hidden, move the pointer to the very top of the screen."), closed),
     divider(),
     row(t("Open for every pill’s alerts"), t("When a pill other than the one shown finishes or hits an error, the notch shows it for a moment, then the pill you had comes back."), toggle(settings.alertsFromAllPills, (v) => { settings.alertsFromAllPills = v; void save(); })),
+    divider(),
+    row(t("Clicking an agent opens its window"), t("A click on a session's pill brings its terminal or editor forward, as Open terminal does."), toggle(settings.clickOpensWindow, (v) => { settings.clickOpensWindow = v; void save(); })),
     divider(),
     row(t("Show synced lyrics"), t("The line being sung on the Spotify and Now Playing cards. Looks the song up on LRCLIB (lrclib.net), a free lyrics database: only its title, artist, album and length are sent."), toggle(settings.lyricsEnabled, (v) => { settings.lyricsEnabled = v; void save(); })),
     divider(),
@@ -1207,7 +1266,7 @@ function generalSection(): HTMLElement[] {
   ));
 
   const systemCard = anchor("general.startup", card(
-    row(t("Launch at startup"), null, toggle(settings.autostart, (v) => { settings.autostart = v; void save(); })),
+    row(t("Launch at startup"), null, autostart),
     divider(),
     languageRow(),
     divider(),
@@ -1224,6 +1283,107 @@ function generalSection(): HTMLElement[] {
     label(t("General")),
     systemCard,
   ];
+}
+
+/**
+ * Settings → Wardrobe: what Mochi wears. The built-in outfits and every skin (the
+ * shipped ones and the user's folder), a click keeps one. The island learns of it
+ * through the saved settings, like any other preference.
+ */
+let wardrobeOff: (() => void) | null = null;
+
+/**
+ * Paints an icon on `canvas` so that it is whole and inside it, `margin` pixels from
+ * every edge. The icon is first drawn on a canvas twice as large (a tall hat, wide
+ * wings, a scarf's tail, or a body the icon code itself would cut at its own edge all
+ * come out complete), then scaled down and moved only as far as needed.
+ */
+function paintFitted(canvas: HTMLCanvasElement, dpr: number, margin: number, paint: (ctx: CanvasRenderingContext2D) => void) {
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const { width: W, height: H } = canvas;
+  const big = document.createElement("canvas");
+  big.width = W * 2;
+  big.height = H * 2;
+  const bctx = big.getContext("2d", { willReadFrequently: true });
+  if (!bctx) return;
+  // The icon's own origin lands half a canvas inside the large one, so it can overflow on every side.
+  bctx.setTransform(dpr, 0, 0, dpr, W / 2, H / 2);
+  paint(bctx);
+  const px = bctx.getImageData(0, 0, W * 2, H * 2).data;
+  let [x0, y0, x1, y1] = [W * 2, H * 2, -1, -1];
+  for (let y = 0; y < H * 2; y++) {
+    for (let x = 0; x < W * 2; x++) {
+      if (px[(y * W * 2 + x) * 4 + 3] > 8) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (x1 < 0) return;
+  // The picture's edges in the icon's own coordinates, then after shrinking about the middle.
+  const [l, r, t, b] = [x0 - W / 2, x1 + 1 - W / 2, y0 - H / 2, y1 + 1 - H / 2];
+  const s = Math.min(1, (W - 2 * margin) / (r - l), (H - 2 * margin) / (b - t));
+  const [sl, sr] = [W / 2 + (l - W / 2) * s, W / 2 + (r - W / 2) * s];
+  const [st, sb] = [H / 2 + (t - H / 2) * s, H / 2 + (b - H / 2) * s];
+  const dx = sl < margin ? margin - sl : sr > W - margin ? W - margin - sr : 0;
+  const dy = st < margin ? margin - st : sb > H - margin ? H - margin - sb : 0;
+  ctx.setTransform(s, 0, 0, s, W / 2 - s * W + dx, H / 2 - s * H + dy);
+  ctx.drawImage(big, 0, 0);
+}
+
+function wardrobeSection(): HTMLElement {
+  const ICON = 72;
+  const note = h("span", { class: "hint" });
+  const grid = h("div", { class: "wardrobe-set" });
+  const buttons = new Map<OutfitSelection, HTMLButtonElement>();
+
+  const nameOf = (sel: OutfitSelection) => (isSkinSelection(sel) ? skinLabel(sel) : t(OUTFIT_KEYS[sel]));
+  const refresh = () => {
+    const current = parseOutfit(settings.mochiOutfit);
+    for (const [sel, button] of buttons) button.classList.toggle("on", sel === current);
+    note.textContent = wardrobeHeader(null, current, new Date());
+  };
+  const draw = () => {
+    clear(grid);
+    buttons.clear();
+    const season = seasonalOutfit(new Date());
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const all = [...new Set<OutfitSelection>([...OUTFIT_SELECTIONS, ...(skinSelections() as OutfitSelection[])])];
+    for (const sel of all) {
+      const canvas = h("canvas") as HTMLCanvasElement;
+      canvas.width = canvas.height = Math.round(ICON * dpr);
+      paintFitted(canvas, dpr, Math.round(3 * dpr), (ctx) => {
+        drawWardrobeIcon(ctx, ICON, sel, season, WARDROBE_STRINGS.autoBadge);
+      });
+      const button = h("button", { class: "wardrobe-pick", title: nameOf(sel), "aria-label": nameOf(sel) },
+        canvas, h("span", { text: nameOf(sel) }));
+      button.addEventListener("click", () => {
+        settings.mochiOutfit = sel;
+        void save();
+        refresh();
+      });
+      buttons.set(sel, button);
+      grid.append(button);
+    }
+    refresh();
+  };
+
+  wardrobeOff?.();
+  wardrobeOff = onSkinsChange(draw);
+  void loadUserSkins();
+  declaredViews.push(refresh);
+  draw();
+  const folder = h("div", { class: "row" },
+    h("label", { text: t("Your own skins") }),
+    h("button", { text: t("Open skins folder"), onclick: () => void Bridge.openSkinsFolder() }),
+    h("span", { class: "hint", text: t("Drop a skin file (.json) in it: it shows up here by itself.") }),
+  );
+  return h("section", {}, h("h2", {}, h("span", { text: t("Wardrobe") }), note), grid, folder);
 }
 
 /**
@@ -1567,6 +1727,7 @@ async function main() {
       mailEnabled: settings.mailEnabled ?? true,
     });
     shortcutsListener?.settingsChanged();
+    generalSync?.();
     for (const redraw of declaredViews) redraw();
     const after = `${settings.chatProvider}|${settings.ollamaUrl}|${settings.lmstudioUrl}|${settings.customUrl}`;
     if (before !== after) localRedraw?.();
@@ -1620,9 +1781,11 @@ async function render() {
   declaredViews.length = 0;
   localRedraw = null;
   shortcutsListener = null;
+  generalSync = null;
   clear(root);
   const sections: Partial<Record<PageId, () => HTMLElement[]>> = {
     general: () => generalSection(),
+    wardrobe: () => [wardrobeSection()],
     pills: () => activePillsSection(connected),
     agents: () => [...claudeSection(status), ...agentsSection(agents), ...planSection(status)],
     chat: () => [...subscriptionsSection(), ...apiSection(hasKey, claudeRelay), ...chatProvidersSection(chatKeys, keyChanged), ...localSection(customKey)],

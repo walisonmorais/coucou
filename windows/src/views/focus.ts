@@ -63,7 +63,7 @@ export function buildFocusCard(): FocusCardHost {
       if (time.textContent !== clock) time.textContent = clock;
       fill.style.width = `${progressAt(s, now) * 100}%`;
 
-      primary.textContent = s.running ? t("Pause") : s.started ? t("Resume") : t("Start");
+      primary.textContent = s.running ? t("Pause") : s.started ? t("Resume") : t("Start focus");
       skip.textContent = t("Skip");
       resetBtn.textContent = t("Reset");
       resetBtn.style.display = s.started || s.round !== 1 || s.phase !== "focus" ? "" : "none";

@@ -13,6 +13,7 @@ import type { Bindings } from "./shortcuts";
 import { DEFAULT_OUTFIT, type Outfit } from "../mochi/wardrobe";
 import { pillColor } from "./pill-colors";
 import { NOWPLAYING_ID, NowPlaying, Spotify, musicPlaying } from "./spotify";
+import { YandexMusic, yandexMusicPlaying } from "./yandex-music";
 
 export type AgentSource = "claudeCode" | "n8n" | "agent";
 export type PillBadge = "approval" | "finished" | "error";
@@ -109,6 +110,8 @@ export interface Settings {
   alertsFromAllPills: boolean;
   /** Date and time in the middle of the compact island. */
   showClock: boolean;
+  /** A click on an agent's pill brings its terminal or editor forward too. */
+  clickOpensWindow: boolean;
   /** What the closed island shows at the top of the screen (see core/closed.ts). */
   closedIsland: string;
   /** "top" (the top edge) or "floating" (a pill put anywhere; Windows). See island/floating.ts. */
@@ -179,6 +182,8 @@ export interface Settings {
    * Settings → Android phone turns it on): whatever the page sends back is ignored.
    */
   phoneLink?: boolean;
+  /** Coucou wakes coucou-brain every 15 minutes (Memory › Sources); Rust owns it. */
+  brainWake?: boolean;
   /** The phone may chat through this computer's API keys. Rust owns it too. */
   phoneChat?: boolean;
   /** The phone may see session details (steps, last line, folder name, colour). Rust owns it too. */
@@ -199,6 +204,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openOnHover: false,
   alertsFromAllPills: false,
   showClock: false,
+  clickOpensWindow: false,
   closedIsland: "mochi",
   islandStyle: "top",
   islandMove: "drag",
@@ -260,6 +266,8 @@ class AppState {
   uploadProgress = 0;
   uploadDuration = 2.4;
   fileDragOver = false;
+  /** The session pill a dragged file is over on the drop card (Mac dropSessionTarget). */
+  dropSessionTarget: string | null = null;
 
   promptContext: PromptContext | null = null;
   droppedFile: { name: string; path: string } | null = null;
@@ -345,6 +353,11 @@ class AppState {
     if (musicPlaying(Spotify.state, active)) return Spotify.state.track;
     if (musicPlaying(NowPlaying.state, active, NOWPLAYING_ID)) return NowPlaying.state.track;
     return null;
+  }
+
+  /** Yandex Music plays on a declared pill: Mochi dances (Windows only). */
+  get yandexMusicPlaying(): boolean {
+    return yandexMusicPlaying(YandexMusic.state, sanitizeDeclared(this.settings, this.os).activeIntegrations);
   }
 
   get otherTasks(): AgentTask[] {

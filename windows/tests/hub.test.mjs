@@ -38,9 +38,11 @@ window.addEventListener = () => {};
 
 const { h } = await import("../src/views/dom.ts");
 const { onLanguageChange, setLanguage, t } = await import("../src/i18n/i18n.ts");
-const { FLOW_PAGES, NOTCH_PAGES, startHub } = await import("../src/hub/shell.ts");
-const pages = [...FLOW_PAGES, ...NOTCH_PAGES];
+const { FLOW_PAGES, MEMORY_PAGES, MOCHI_PAGES, NOTCH_PAGES, startHub } = await import("../src/hub/shell.ts");
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+/** The sidebar's own pages, in order: Flow, then the Mochis, then Memory (Mail is Windows only). */
+const MAIN = [...FLOW_PAGES, ...MOCHI_PAGES, ...MEMORY_PAGES];
+const GENERAL = NOTCH_PAGES.find((page) => page.id === "general");
 
 beforeEach(() => {
   setLanguage("en");
@@ -67,31 +69,45 @@ test("language redraw relabels sidebar nodes and preserves selection and navigat
   const { root, hub, off, buttons } = await openHub();
   try {
     const logo = root.find(".hub-brand")[0].find("CANVAS")[0];
-    const labels = buttons.map((button) => button.find("SPAN")[0]);
-    const groups = root.find(".hub-group");
-    buttons[FLOW_PAGES.length].fire("click");
+    assert.deepEqual(buttons.map((button) => button.textContent), MAIN.map((page) => page.title()));
+    // Every setting is behind the Settings button: the sidebar slides to its menu.
+    root.find(".hub-settings-btn")[0].fire("click");
+    await settle();
+    const settings = root.find(".hub-item");
+    const general = settings.find((button) => button.textContent === GENERAL.title());
+    assert.ok(general, "General is in the Settings menu");
+    assert.equal(root.find(".hub-back").length, 1, "the Settings menu has its way back");
+    general.fire("click");
     await settle();
     assert.equal(hub.current(), "general");
     assert.equal(root.find("H1")[0].textContent, "General");
+    const labels = settings.map((button) => button.find("SPAN")[0]);
+    const heads = root.find(".hub-sec");
     calls.length = 0;
 
     for (const language of ["fr", "ar", "en"]) {
       setLanguage(language);
       await settle();
-      assert.deepEqual(root.find(".hub-item"), buttons, "keep the existing buttons");
-      assert.deepEqual(buttons.map((button) => button.find("SPAN")[0]), labels);
-      assert.deepEqual(buttons.map((button) => button.textContent), pages.map((page) => page.title()));
-      assert.equal(groups[0].textContent, "Flow");
-      assert.equal(groups[1].textContent, t("Notch"));
+      assert.deepEqual(root.find(".hub-item"), settings, "keep the existing buttons");
+      assert.deepEqual(settings.map((button) => button.find("SPAN")[0]), labels);
+      assert.equal(general.textContent, t("General"));
+      assert.deepEqual(root.find(".hub-sec"), heads, "keep the existing section headers");
+      assert.equal(heads[0].textContent, t("General"));
+      assert.equal(root.find(".hub-back")[0].textContent, t("Settings"));
       assert.equal(root.find(".hub-status")[0].textContent, t("Dictation is off"));
       assert.equal(root.find(".hub-brand")[0].find("CANVAS")[0], logo);
       assert.equal(hub.current(), "general");
-      assert.deepEqual(buttons.filter((button) => button.classList.contains("on")), [buttons[FLOW_PAGES.length]]);
+      assert.deepEqual(settings.filter((button) => button.classList.contains("on")), [general]);
       assert.equal(root.find("H1")[0].textContent, t("General"));
       assert.equal(document.documentElement.dataset.dir, language === "ar" ? "rtl" : "ltr");
     }
     assert.deepEqual(calls, [], "redrawing must not save settings or request data");
-    buttons[0].fire("click");
+    // The way back returns to the pages, and their clicks still work.
+    root.find(".hub-back")[0].fire("click");
+    await settle();
+    const main = root.find(".hub-item");
+    assert.deepEqual(main.map((button) => button.textContent), MAIN.map((page) => page.title()));
+    main[0].fire("click");
     await settle();
     assert.equal(hub.current(), "dictation", "existing click listeners still work");
   } finally {
@@ -126,8 +142,10 @@ test("the sidebar uses the selected language on its first render", async () => {
   setLanguage("es");
   const { root, off, buttons } = await openHub();
   try {
-    assert.deepEqual(buttons.map((button) => button.textContent), pages.map((page) => page.title()));
-    assert.equal(root.find(".hub-group")[1].textContent, t("Notch"));
+    assert.deepEqual(buttons.map((button) => button.textContent), MAIN.map((page) => page.title()));
+    assert.equal(root.find(".hub-sec")[2].textContent, t("Memory"));
+    assert.equal(root.find(".hub-settings-btn")[0].textContent, t("Settings"));
+    assert.equal(root.find(".hub-plans")[0].textContent, t("Plans"));
     assert.equal(root.find(".hub-status")[0].textContent, t("Dictation is off"));
   } finally {
     off();
@@ -147,27 +165,30 @@ test("module switches turn Flow, Notch and Mail on and off and navigate away fro
       toggled.push([mod, enabled]);
     },
   });
-  for (const input of root.find(".hub-search-input")) input.value = "";
-  const switches = root.find(".hub-group-switch");
-  const lists = root.find(".hub-group-items");
-  const buttons = root.find(".hub-item");
-
-  // Navigate to Notch -> General, then turn Notch off: jumps back to Flow -> Dictation
-  buttons[FLOW_PAGES.length].fire("click");
-  await settle();
-  assert.equal(hub.current(), "general");
-
-  switches[1].fire("click");
-  await settle();
-  assert.deepEqual(toggled, [["notch", false]]);
-  assert.equal(switches[1].classList.contains("on"), false);
-  assert.equal(lists[1].classList.contains("off"), true);
+  const switchOf = (mod) => root.find(".hub-group-switch").find((s) => s.getAttribute("data-module") === mod);
   assert.equal(hub.current(), "dictation");
 
-  // Turn Notch back on
-  switches[1].fire("click");
+  // The sidebar's Flow section carries Flow's switch (Mail is Windows only).
+  assert.deepEqual(root.find(".hub-group-switch").map((s) => s.getAttribute("data-module")), ["flow"]);
+  switchOf("flow").fire("click");
   await settle();
-  assert.deepEqual(toggled, [["notch", false], ["notch", true]]);
-  assert.equal(switches[1].classList.contains("on"), true);
-  assert.equal(lists[1].classList.contains("off"), false);
+  assert.deepEqual(toggled, [["flow", false]]);
+  assert.equal(switchOf("flow").classList.contains("on"), false);
+  assert.equal(root.find(".hub-sec-body")[0].classList.contains("off"), true);
+  // The page shown was Flow's: it moves to one that is still on.
+  assert.equal(hub.current(), MOCHI_PAGES[0].id);
+
+  switchOf("flow").fire("click");
+  await settle();
+  assert.deepEqual(toggled.at(-1), ["flow", true]);
+  assert.equal(switchOf("flow").classList.contains("on"), true);
+
+  // In the Settings menu, General carries the Notch switch.
+  root.find(".hub-settings-btn")[0].fire("click");
+  await settle();
+  assert.equal(hub.current(), "general");
+  switchOf("notch").fire("click");
+  await settle();
+  assert.deepEqual(toggled.at(-1), ["notch", false]);
+  assert.equal(hub.current(), "dictation");
 });

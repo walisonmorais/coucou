@@ -584,6 +584,22 @@ pub fn screen_info(app: &AppHandle, pref: &str) -> ScreenInfo {
 /// app bar there) pushes the island down, read from the display's work area,
 /// so the island sits under it (#956). An auto-hidden taskbar takes no work
 /// area and moves nothing. Linux anchors the island to the screen edge: 0.
+/// Linux, regular window (GNOME): the top panel's height, logical px. The panel
+/// is drawn over every window and takes their clicks, so the island stays at the
+/// top edge but the open island's content starts below it. 0 on a layer surface,
+/// which sits over the panel for real.
+pub fn top_panel(app: &AppHandle, pref: &str) -> f64 {
+    #[cfg(target_os = "linux")]
+    if !platform::is_layer_surface() {
+        if let Some(m) = target_monitor(app, pref) {
+            let inset = top_inset_from(m.position().y, m.work_area().position.y);
+            return inset as f64 / m.scale_factor();
+        }
+    }
+    let _ = (app, pref);
+    0.0
+}
+
 fn top_inset(m: &tauri::Monitor) -> i32 {
     if cfg!(windows) {
         top_inset_from(m.position().y, m.work_area().position.y)
@@ -1406,7 +1422,7 @@ pub fn spawn_cursor_poll(app: AppHandle, gate: Arc<PollGate>) {
                         break;
                     }
                     gate.ignoring.store(!accept, Ordering::Relaxed);
-                    let _ = win.set_ignore_cursor_events(!accept);
+                    platform::set_click_through(&win, !accept);
                 }
 
                 // Far from the island: the page hears it once, then nothing.
@@ -1439,7 +1455,7 @@ fn wake_if_hovered(app: &AppHandle, gate: &PollGate) {
     let y = cy - origin.y as f64;
     if x >= 0.0 && y >= 0.0 && x <= size.width as f64 && y <= size.height as f64 + 2.0 {
         gate.ignoring.store(false, Ordering::Relaxed);
-        let _ = win.set_ignore_cursor_events(false);
+        platform::set_click_through(&win, false);
         let _ = win.emit("closed-hover", ());
     }
 }
@@ -1480,6 +1496,6 @@ pub fn refresh_click_through(app: &AppHandle, gate: &PollGate) {
 
 pub fn set_ignore_cursor(app: &AppHandle, ignore: bool) {
     if let Some(win) = window(app) {
-        let _ = win.set_ignore_cursor_events(ignore);
+        platform::set_click_through(&win, ignore);
     }
 }
