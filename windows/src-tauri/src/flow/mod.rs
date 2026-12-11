@@ -194,6 +194,7 @@ fn enable(app: &AppHandle, flow: &Arc<Flow>) {
         return;
     }
     let prefs = flow.store.lock().unwrap().prefs.clone();
+    os::set_mouse_software(prefs.mouse_software);
     let (tx, rx) = mpsc::channel::<(KeyEvent, Instant)>();
     let listener: Option<Box<dyn std::any::Any + Send>> = match os::keys_supported() {
         Ok(()) => match os::listen(&prefs.key.codes(&prefs.key_combo), tx.clone()) {
@@ -566,6 +567,7 @@ pub fn flow_set_prefs(app: AppHandle, flow: State<Arc<Flow>>, mut prefs: Prefs) 
         before
     };
     speech::performance::configure(prefs.speech_threads);
+    os::set_mouse_software(prefs.mouse_software);
     let in_island = island_pill(&app, &prefs);
     pill::update(&app, |s| {
         s.edge = pill::edge_name(prefs.edge).into();

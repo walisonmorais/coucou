@@ -50,9 +50,17 @@ const fn scan(code: u32, extended: bool) -> u32 {
     BY_SCAN | (extended as u32) << 8 | code
 }
 /// Injected by another program (LLMHF_INJECTED). The mouse's own software
-/// (Logi Options+ for an MX Master…) takes its buttons from the driver and
-/// sends them again this way: such a click counts, as the hold of a key.
+/// (Logi Options+ for an MX Master, Razer Synapse…) takes its buttons from the
+/// driver and sends them again this way: such a click counts only with the
+/// compatibility switch on (Flow Settings → Keys).
 const MOUSE_INJECTED: u32 = 0x1;
+static MOUSE_SOFTWARE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a mouse button sent again by the mouse's software counts. Read at
+/// each click: changing it needs no new hook.
+pub fn set_mouse_software(on: bool) {
+    MOUSE_SOFTWARE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// The first button presses of a listener go to the log, with who sent them
 /// and how long they were held: a mouse whose software sends the press and
@@ -61,7 +69,7 @@ static MOUSE_LOGGED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32
 const MOUSE_LOG_LIMIT: u32 = 12;
 static MOUSE_DOWN_AT: Mutex<Option<Instant>> = Mutex::new(None);
 
-fn log_mouse(vk: u32, down: bool, injected: bool) {
+fn log_mouse(vk: u32, down: bool, injected: bool, counted: bool) {
     use std::sync::atomic::Ordering;
     let held = if down {
         *MOUSE_DOWN_AT.lock().unwrap() = Some(Instant::now());
@@ -77,7 +85,11 @@ fn log_mouse(vk: u32, down: bool, injected: bool) {
         VK_XBUTTON1 => "MouseBack",
         _ => "MouseForward",
     };
-    let from = if injected { "sent by the mouse's software" } else { "from the mouse" };
+    let from = match (injected, counted) {
+        (false, _) => "from the mouse",
+        (true, true) => "sent by the mouse's software",
+        (true, false) => "sent by the mouse's software, left alone: turn on the compatibility with mouse software",
+    };
     let line = match held {
         Some(d) => format!("flow: {button} up {from}, held {} ms", d.as_millis()),
         None => format!("flow: {button} {} {from}", if down { "down" } else { "up" }),
@@ -220,7 +232,7 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
     if code >= 0 {
         let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
         // Coucou never sends a mouse button itself, so an injected one is the
-        // user's too, through their mouse's software.
+        // user's too, through their mouse's software: it counts when the switch says so.
         {
             let message = wparam.0 as u32;
             let vk = match message {
@@ -235,8 +247,10 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
             let watched = vk.is_some_and(|vk| WATCH.lock().unwrap().as_ref().is_some_and(|w| w.vks.contains(&vk)));
             if let (Some(vk), true) = (vk, watched) {
                 let down = matches!(message, WM_MBUTTONDOWN | WM_XBUTTONDOWN);
-                log_mouse(vk, down, info.flags & MOUSE_INJECTED != 0);
-                if on_key(vk, vk, down, !down) {
+                let injected = info.flags & MOUSE_INJECTED != 0;
+                let counted = !injected || MOUSE_SOFTWARE.load(std::sync::atomic::Ordering::Relaxed);
+                log_mouse(vk, down, injected, counted);
+                if counted && on_key(vk, vk, down, !down) {
                     return LRESULT(1);
                 }
             }
