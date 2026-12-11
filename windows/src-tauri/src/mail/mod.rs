@@ -100,9 +100,18 @@ fn sender_of(m: &Message) -> String {
     if m.sender_name.is_empty() { m.address.clone() } else { format!("{} <{}>", m.sender_name, m.address) }
 }
 
+pub fn module_enabled(app: &AppHandle) -> bool {
+    app.try_state::<crate::Shared>()
+        .map(|shared| shared.settings.lock().unwrap().mail_enabled)
+        .unwrap_or(true)
+}
+
 fn pill_on(app: &AppHandle) -> bool {
     app.try_state::<crate::Shared>()
-        .map(|shared| shared.settings.lock().unwrap().active_integrations.iter().any(|x| x == PILL))
+        .map(|shared| {
+            let s = shared.settings.lock().unwrap();
+            s.mail_enabled && s.active_integrations.iter().any(|x| x == PILL)
+        })
         .unwrap_or(false)
 }
 
@@ -143,7 +152,7 @@ pub fn start(app: AppHandle) {
 
 /// Reads the inboxes (the card, and the sorting) when the pill or the sorting is on.
 pub async fn poll(app: &AppHandle) {
-    if crate::integrations::PAUSED.load(Ordering::Relaxed) {
+    if crate::integrations::PAUSED.load(Ordering::Relaxed) || !module_enabled(app) {
         return;
     }
     let pill = pill_on(app);

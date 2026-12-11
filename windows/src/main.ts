@@ -33,21 +33,25 @@ async function main() {
 
   // Before the island exists: its canvases size their bitmaps from the pixel
   // ratio once, so the zoom correction has to land first. If zoom was adjusted,
-  // wait until the ratio updates (or up to 500ms) so nothing is sized against
-  // the stale value.
-  const dprBefore = window.devicePixelRatio || 1;
-  const zoomChanged = await Bridge.fitZoom(dprBefore);
-  if (zoomChanged) {
-    for (let i = 0; i < 20 && window.devicePixelRatio === dprBefore; i++) {
-      await new Promise((r) => setTimeout(r, 25));
+  // wait until the ratio updates (or up to 500ms) and re-check so a transient
+  // startup ratio (e.g. 1.0 before WebView2 applies a 1.25 display scale) never
+  // leaves the zoom compounded at 1.5625.
+  const checkZoom = async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const dprBefore = window.devicePixelRatio || 1;
+      const zoomChanged = await Bridge.fitZoom(dprBefore);
+      if (!zoomChanged) break;
+      for (let i = 0; i < 20 && window.devicePixelRatio === dprBefore; i++) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
     }
-  }
+  };
+  await checkZoom();
 
-  const island = new Island(root);
-  // The dev previews (dev/*.html) drive the island from the console.
-  if (import.meta.env.DEV) Object.assign(window, { __island: island, __state: State });
-
-  const boot = await Bridge.boot();
+  const [boot, initialLayout] = await Promise.all([
+    Bridge.boot(),
+    IS_TAURI ? Bridge.islandLayout() : Promise.resolve(null),
+  ]);
   if (boot) {
     State.settings = { ...State.settings, ...boot.settings };
   }
@@ -56,6 +60,11 @@ async function main() {
   // sync. Nothing is rebuilt, so tasks, steps and the chat stay as they are.
   onLanguageChange(() => State.notify());
   applyLanguage();
+
+  const island = new Island(root, initialLayout ?? undefined);
+  // The dev previews (dev/*.html) drive the island from the console.
+  if (import.meta.env.DEV) Object.assign(window, { __island: island, __state: State });
+
   // Rust shows the tray and its errors in the same language as the webview.
   void Bridge.setSystemLanguages(systemLanguages());
   island.applySettings();
@@ -109,11 +118,6 @@ async function main() {
         break;
     }
   });
-
-  const checkZoom = async () => {
-    const dpr = window.devicePixelRatio || 1;
-    await Bridge.fitZoom(dpr);
-  };
 
   await onEvent<null>("screen-changed", async () => {
     await checkZoom();

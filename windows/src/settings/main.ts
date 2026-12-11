@@ -48,7 +48,7 @@ let version = "";
 const windowRoot = document.getElementById("hub")!;
 /** Where the Notch page being shown draws its sections. */
 let root: HTMLElement = windowRoot;
-let hub: { redraw(): void; current(): PageId } | null = null;
+let hub: { redraw(): void; syncModules(next: { flowEnabled?: boolean; notchEnabled?: boolean; mailEnabled?: boolean }): void; current(): PageId } | null = null;
 
 async function save() {
   await Bridge.saveSettings(settings);
@@ -1534,6 +1534,17 @@ async function main() {
   hub = await startHub(windowRoot, {
     version,
     flowPages: FLOW_PAGE_RENDERERS,
+    modules: {
+      flowEnabled: settings.flowEnabled ?? true,
+      notchEnabled: settings.notchEnabled ?? true,
+      mailEnabled: settings.mailEnabled ?? true,
+    },
+    onModuleToggle: (mod, enabled) => {
+      if (mod === "flow") settings.flowEnabled = enabled;
+      else if (mod === "notch") settings.notchEnabled = enabled;
+      else settings.mailEnabled = enabled;
+      void save();
+    },
     renderNotch: async (page, container) => {
       notchPage = page;
       root = container;
@@ -1550,6 +1561,11 @@ async function main() {
   void onEvent<Settings>("settings-changed", (s) => {
     const before = `${settings.chatProvider}|${settings.ollamaUrl}|${settings.lmstudioUrl}|${settings.customUrl}`;
     settings = { ...settings, ...s };
+    hub?.syncModules({
+      flowEnabled: settings.flowEnabled ?? true,
+      notchEnabled: settings.notchEnabled ?? true,
+      mailEnabled: settings.mailEnabled ?? true,
+    });
     shortcutsListener?.settingsChanged();
     for (const redraw of declaredViews) redraw();
     const after = `${settings.chatProvider}|${settings.ollamaUrl}|${settings.lmstudioUrl}|${settings.customUrl}`;

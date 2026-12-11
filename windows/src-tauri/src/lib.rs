@@ -101,16 +101,24 @@ fn boot(app: AppHandle, shared: State<Shared>) -> BootInfo {
 
 #[tauri::command]
 fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
-    let (settings, screen_changed, autostart_changed, shortcuts_changed) = {
+    let (settings, screen_changed, autostart_changed, shortcuts_changed, notch_changed, mail_changed) = {
         let mut current = shared.settings.lock().unwrap();
         let screen_changed = current.screen != settings.screen || current.island_style != settings.island_style;
         let autostart_changed = current.autostart != settings.autostart;
         let shortcuts_changed = current.shortcuts != settings.shortcuts;
+        let notch_changed = current.notch_enabled != settings.notch_enabled;
+        let mail_changed = current.mail_enabled != settings.mail_enabled;
         // Where Mochi sits on the desktop is desktop.rs's to say, not a webview's.
         let mut settings = settings.clone();
         settings.desktop_mochi = current.desktop_mochi.clone();
         // Same for where the floating island was dropped (island.rs).
-        settings.island_spot = current.island_spot;
+        let display_picked = current.screen != settings.screen;
+        settings.island_spot = current.island_spot.clone();
+        if display_picked {
+            if let Some(spot) = &mut settings.island_spot {
+                spot.display = None;
+            }
+        }
         // Same for the phone link: only its own commands turn it on or off.
         settings.phone_link = current.phone_link;
         settings.phone_chat = current.phone_chat;
@@ -124,7 +132,14 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
         settings.phone_relay_url = current.phone_relay_url.clone();
         settings.phone_chat_models = current.phone_chat_models.clone();
         *current = settings;
-        (current.clone(), screen_changed, autostart_changed, shortcuts_changed)
+        (
+            current.clone(),
+            screen_changed,
+            autostart_changed,
+            shortcuts_changed,
+            notch_changed,
+            mail_changed,
+        )
     };
     if let Err(err) = settings::save(&settings) {
         log::line(format!("could not save settings: {err}"));
@@ -136,10 +151,18 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
             eprintln!("[coucou] autostart: {err}");
         }
     }
-    if screen_changed {
+    if notch_changed {
+        island::set_enabled(&app, settings.notch_enabled);
+    } else if screen_changed {
         let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
         let size = *shared.gate.collapsed_size.lock().unwrap();
         island::apply_geometry(&app, &settings.screen, collapsed.then_some(size));
+    }
+    if mail_changed && settings.mail_enabled {
+        let app2 = app.clone();
+        tauri::async_runtime::spawn(async move {
+            mail::poll(&app2).await;
+        });
     }
     integrations::settings_saved(&app, &settings.active_integrations);
     spotify::sync(&app, &settings.active_integrations);
@@ -147,7 +170,7 @@ fn save_settings(app: AppHandle, shared: State<Shared>, settings: Settings) {
     if shortcuts_changed {
         shortcuts::apply(&app, &settings.shortcuts);
     }
-    tray::set_move_enabled(&app, island::floating_on(&settings));
+    tray::set_move_enabled(&app, settings.notch_enabled && island::floating_on(&settings));
     // The dictation shows in the floating pill, or in a pill of its own.
     flow::island_style_changed(&app);
     if i18n::set_picked(&settings.language) {
@@ -179,11 +202,20 @@ fn language_changed(app: &AppHandle) {
 /// cursor poll; anything else → full panel and 60 Hz polling.
 #[tauri::command]
 fn set_collapsed(app: AppHandle, shared: State<Shared>, collapsed: bool, width: Option<f64>, height: Option<f64>) {
-    let pref = shared.settings.lock().unwrap().screen.clone();
+    let (pref, notch_enabled) = {
+        let s = shared.settings.lock().unwrap();
+        (s.screen.clone(), s.notch_enabled)
+    };
     shared.gate.collapsed.store(collapsed, Ordering::Relaxed);
     // An older page sends no size: the wake strip, as before.
     let size = island::clamp_collapsed((width.unwrap_or(island::STRIP_W), height.unwrap_or(island::STRIP_H)));
     *shared.gate.collapsed_size.lock().unwrap() = size;
+    if !notch_enabled {
+        shared.gate.set_active(false);
+        platform::set_pointer_watch(false);
+        island::apply_geometry(&app, &pref, collapsed.then_some(size));
+        return;
+    }
     // The poll stops first: a tick of it after this could make the closed
     // island click-through again (see spawn_cursor_poll).
     if collapsed {
@@ -1169,7 +1201,7 @@ pub fn run() {
             let handle = app.handle().clone();
             app.manage(phone_link::PhoneLink::new(handle.clone()));
             tray::build(&handle)?;
-            tray::set_move_enabled(&handle, island::floating_on(&loaded));
+            tray::set_move_enabled(&handle, loaded.notch_enabled && island::floating_on(&loaded));
             // Pages may invoke Flow commands as soon as WebView2 loads them.
             flow::init(&handle);
             // Before the island: see create_settings_window.
@@ -1191,7 +1223,11 @@ pub fn run() {
                 #[cfg(windows)]
                 webview_drop::install(&handle);
                 island::apply_geometry(&handle, &loaded.screen, None);
-                let _ = win.show();
+                if loaded.notch_enabled {
+                    let _ = win.show();
+                } else {
+                    let _ = win.hide();
+                }
             }
             gate.collapsed.store(false, Ordering::Relaxed);
             // Nothing drawn yet, so nothing takes the mouse until the page
@@ -1199,7 +1235,7 @@ pub fn run() {
             if !platform::CURSOR_POLL {
                 island::refresh_click_through(&handle, &gate);
             }
-            gate.set_active(true);
+            gate.set_active(loaded.notch_enabled);
             island::spawn_cursor_poll(handle.clone(), gate.clone());
 
             log::line(format!("--- Coucou {} started ---", env!("CARGO_PKG_VERSION")));

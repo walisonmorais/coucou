@@ -135,12 +135,32 @@ pub struct Settings {
     pub island_spot: Option<IslandSpot>,
     /// Mochi puts on headphones while he dances to music. Off by default.
     pub headphones_with_music: bool,
+    /// Sidebar module switches: Flow, Notch (the island) and Mail. All on by default.
+    pub flow_enabled: bool,
+    pub notch_enabled: bool,
+    pub mail_enabled: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IslandSpot {
     pub x: f64,
     pub y: f64,
+    /// Grid point (0..=8) when snapped to the 3×3 grid, so it stays on that
+    /// exact grid point across taskbar, resolution and DPI changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cell: Option<u8>,
+    /// Normalized position (0..=1) inside the display's work area, so if the
+    /// display's virtual-desktop origin moves or unplugs, the pill keeps its
+    /// relative spot instead of jumping back to top centre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rx: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ry: Option<f64>,
+    /// Which display the pill was placed on (`DisplayId::key()`), so if displays
+    /// rearrange in the virtual desktop, the pill follows its display.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -218,6 +238,9 @@ impl Default for Settings {
             island_move: "drag".into(),
             island_spot: None,
             headphones_with_music: false,
+            flow_enabled: true,
+            notch_enabled: true,
+            mail_enabled: true,
         }
     }
 }
@@ -525,7 +548,10 @@ mod tests {
   "islandStyle": "floating",
   "islandMove": "modifier",
   "islandSpot": { "x": 1200.5, "y": 980.0 },
-  "headphonesWithMusic": true
+  "headphonesWithMusic": true,
+  "flowEnabled": false,
+  "notchEnabled": false,
+  "mailEnabled": false
 }"##;
 
     fn custom() -> Value {
@@ -1054,6 +1080,9 @@ mod tests {
                 "islandMove",
                 "islandSpot",
                 "headphonesWithMusic",
+                "flowEnabled",
+                "notchEnabled",
+                "mailEnabled",
             ]
         );
         let _ = std::fs::remove_dir_all(&dir);

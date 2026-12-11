@@ -72,11 +72,23 @@ export interface HubContext {
 
 export type FlowPageRenderer = (container: HTMLElement, ctx: HubContext) => void | Promise<void>;
 
+export type HubModuleId = "flow" | "notch" | "mail";
+
+export interface HubModuleState {
+  flowEnabled: boolean;
+  notchEnabled: boolean;
+  mailEnabled: boolean;
+}
+
 export interface HubOptions {
   version: string;
   flowPages: Partial<Record<PageId, FlowPageRenderer>>;
   /** Draws the island's settings for one of the Notch pages into `container`. */
   renderNotch(page: PageId, container: HTMLElement): Promise<void>;
+  /** Initial state of the sidebar module switches (defaults to all enabled). */
+  modules?: Partial<HubModuleState>;
+  /** Called when the user toggles a module switch in the sidebar. */
+  onModuleToggle?: (module: HubModuleId, enabled: boolean) => void | Promise<void>;
 }
 
 const DEFAULT_STATUS: FlowStatus = {
@@ -106,12 +118,41 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
   let activeAnchor: string | null = null;
   let searchHits: SettingsSearchHit[] = [];
   let status: FlowStatus = (await FlowBridge.status()) ?? DEFAULT_STATUS;
+  let modules: HubModuleState = {
+    flowEnabled: opts.modules?.flowEnabled ?? true,
+    notchEnabled: opts.modules?.notchEnabled ?? true,
+    mailEnabled: opts.modules?.mailEnabled ?? true,
+  };
   const items = new Map<PageId, HTMLElement>();
   const labels = new Map<PageId, HTMLElement>();
   const searchRows = new Map<string, HTMLElement>();
+  const groupControls = new Map<HubModuleId, { row: HTMLElement; sw: HTMLElement; list: HTMLElement }>();
   const statusLine = h("div", { class: "hub-status" });
   const scroll = h("div", { class: "hub-scroll" });
   let rendering = 0;
+
+  function moduleOfPage(page: PageId): HubModuleId {
+    if (FLOW_PAGES.some((p) => p.id === page)) return "flow";
+    if (MAIL_PAGES.some((p) => p.id === page)) return "mail";
+    return "notch";
+  }
+
+  function isModuleEnabled(mod: HubModuleId): boolean {
+    if (mod === "flow") return modules.flowEnabled;
+    if (mod === "notch") return modules.notchEnabled;
+    return modules.mailEnabled;
+  }
+
+  function firstEnabledPage(): PageId | null {
+    if (modules.flowEnabled) return FLOW_PAGES[0].id;
+    if (modules.notchEnabled) return NOTCH_PAGES[0].id;
+    if (status.platform === "windows" && modules.mailEnabled) return MAIL_PAGES[0].id;
+    return null;
+  }
+
+  if (!isModuleEnabled(moduleOfPage(current))) {
+    current = firstEnabledPage() ?? current;
+  }
 
   let prefsWrite: Promise<void> = Promise.resolve();
   const prefsError = h("div", { class: "hub-warn", role: "alert" });
@@ -147,7 +188,7 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
     const models = status.models.parakeet.state;
     let color = "#6b7079";
     let text: string;
-    if (!status.prefs.enabled) {
+    if (!modules.flowEnabled || !status.prefs.enabled) {
       text = t("Dictation is off");
     } else if (models !== "ready") {
       color = "#f7b32b";
@@ -160,6 +201,16 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
       text = t("Ready · hold {0}", { 0: keyLabel(status.keys === "wayland" ? "wayland" : flowKeyId(status.prefs), status.platform) });
     }
     statusLine.append(h("i", { class: "dot", style: `background:${color}` }), h("span", { text }));
+  }
+
+  function syncGroupUI() {
+    for (const [mod, ctrl] of groupControls) {
+      const on = isModuleEnabled(mod);
+      ctrl.row.classList.toggle("off", !on);
+      ctrl.sw.classList.toggle("on", on);
+      ctrl.sw.setAttribute("aria-pressed", String(on));
+      ctrl.list.classList.toggle("off", !on);
+    }
   }
 
   function updateSearchRowHighlights() {
@@ -237,22 +288,58 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
   const resultsContainer = h("div", { class: "hub-search-results", style: "display:none" });
   side.append(groupsContainer, resultsContainer);
 
-  const group = (title: string, pages: PageDef[]) => {
+  function toggleModule(mod: HubModuleId) {
+    const next = !isModuleEnabled(mod);
+    if (mod === "flow") {
+      modules.flowEnabled = next;
+      void ctx.setPrefs((p) => {
+        p.enabled = next;
+      }).then(() => {
+        if (current === "flowsettings") void show("flowsettings");
+      });
+    } else if (mod === "notch") {
+      modules.notchEnabled = next;
+    } else {
+      modules.mailEnabled = next;
+    }
+    syncGroupUI();
+    drawStatus();
+    void opts.onModuleToggle?.(mod, next);
+    if (!next && moduleOfPage(current) === mod) {
+      const fallback = firstEnabledPage();
+      if (fallback) void show(fallback);
+    } else if (next && !isModuleEnabled(moduleOfPage(current))) {
+      const pages = mod === "flow" ? FLOW_PAGES : mod === "notch" ? NOTCH_PAGES : MAIL_PAGES;
+      if (pages[0]) void show(pages[0].id);
+    }
+  }
+
+  const group = (mod: HubModuleId, title: string, pages: PageDef[]) => {
+    const on = isModuleEnabled(mod);
     const heading = h("div", { class: "hub-group", text: title });
-    groupsContainer.append(heading);
+    const sw = h("button", {
+      class: on ? "switch hub-group-switch on" : "switch hub-group-switch",
+      "aria-pressed": on,
+      "data-module": mod,
+      onclick: () => toggleModule(mod),
+    });
+    const rowEl = h("div", { class: on ? "hub-group-row" : "hub-group-row off" }, heading, sw);
+    const listEl = h("div", { class: on ? "hub-group-items" : "hub-group-items off" });
+    groupsContainer.append(rowEl, listEl);
     for (const p of pages) {
       const b = h("button", { class: "hub-item", onclick: () => void show(p.id) });
       const label = h("span", { text: p.title() });
       b.append(icon(p.icon), label);
       items.set(p.id, b);
       labels.set(p.id, label);
-      groupsContainer.append(b);
+      listEl.append(b);
     }
+    groupControls.set(mod, { row: rowEl, sw, list: listEl });
     return heading;
   };
-  group("Flow", FLOW_PAGES);
-  const notchGroup = group(t("Notch"), NOTCH_PAGES);
-  if (status.platform === "windows") group("Mail", MAIL_PAGES);
+  group("flow", "Flow", FLOW_PAGES);
+  const notchGroup = group("notch", t("Notch"), NOTCH_PAGES);
+  if (status.platform === "windows") group("mail", "Mail", MAIL_PAGES);
 
   function renderSearchResults() {
     clear(resultsContainer);
@@ -268,7 +355,8 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
     searchClear.style.display = "";
     groupsContainer.style.display = "none";
     resultsContainer.style.display = "";
-    searchHits = searchSettings(query, (pageId) => ALL.find((p) => p.id === pageId)?.title() ?? pageId);
+    searchHits = searchSettings(query, (pageId) => ALL.find((p) => p.id === pageId)?.title() ?? pageId)
+      .filter((hit) => isModuleEnabled(moduleOfPage(hit.entry.page)));
     if (searchHits.length === 0) {
       resultsContainer.append(h("div", { class: "hub-search-empty", text: t("No setting found") }));
       return;
@@ -349,6 +437,15 @@ export async function startHub(root: HTMLElement, opts: HubOptions) {
       notchGroup.textContent = t("Notch");
       drawStatus();
       void show(current);
+    },
+    syncModules: (next: Partial<HubModuleState>) => {
+      modules = {
+        flowEnabled: next.flowEnabled ?? modules.flowEnabled,
+        notchEnabled: next.notchEnabled ?? modules.notchEnabled,
+        mailEnabled: next.mailEnabled ?? modules.mailEnabled,
+      };
+      syncGroupUI();
+      drawStatus();
     },
     current: () => current,
   };

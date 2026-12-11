@@ -455,6 +455,44 @@ mod floating_tests {
         let (pos, _) = floating_place(spot, WORK, SCREEN, 1.0, (200.0, 24.0), true);
         assert_eq!(pos.1 + 24, 932);
     }
+
+    #[test]
+    fn a_bottom_pill_stays_at_the_bottom_across_reboots_and_display_shifts() {
+        use crate::settings::IslandSpot;
+        let work_125 = Area { x: 0.0, y: 0.0, w: 1920.0, h: 1020.0 };
+        // Legacy spot snapped to bottom-centre before the taskbar reduced work_area (or with auto-hide taskbar).
+        let legacy_bottom = IslandSpot { x: 960.0, y: 1045.0, ..Default::default() };
+        assert_eq!(
+            resolve_floating_spot(&legacy_bottom, work_125, SCREEN, 1.25),
+            grid_spot(7, work_125, 1.25),
+        );
+
+        // Saved while the display was at (-1920, 0) with a second screen attached, then rebooted to (0, 0).
+        let shifted_legacy = IslandSpot { x: -960.0, y: 1045.0, ..Default::default() };
+        assert_eq!(
+            resolve_floating_spot(&shifted_legacy, work_125, SCREEN, 1.25),
+            grid_spot(7, work_125, 1.25),
+        );
+
+        // Snapped cell stays on its grid point even when resolution, taskbar or DPI changes.
+        let snapped = IslandSpot { x: 960.0, y: 1045.0, cell: Some(7), ..Default::default() };
+        assert_eq!(resolve_floating_spot(&snapped, WORK, SCREEN, 1.0), grid_spot(7, WORK, 1.0));
+
+        // Freely dropped bottom pill keeps its relative spot when the display origin moves to (-1920, 0).
+        let free = IslandSpot {
+            x: 800.0,
+            y: 980.0,
+            cell: None,
+            rx: Some(800.0 / 1920.0),
+            ry: Some(980.0 / 1020.0),
+            display: None,
+        };
+        let left_screen = Area { x: -1920.0, y: 0.0, w: 1920.0, h: 1080.0 };
+        let left_work = Area { x: -1920.0, y: 0.0, w: 1920.0, h: 1020.0 };
+        let resolved = resolve_floating_spot(&free, left_work, left_screen, 1.25);
+        assert!((resolved.0 - (-1920.0 + 800.0)).abs() < 0.01);
+        assert!((resolved.1 - 980.0).abs() < 0.01);
+    }
 }
 
 #[cfg(test)]
@@ -742,14 +780,147 @@ pub fn grid_cell(spot: (f64, f64), work: Area, scale: f64) -> Option<u8> {
     })
 }
 
-/// The display a saved spot is on, or the island's display with its first
-/// spot (top centre) when there is no spot or its display is gone.
-fn floating_display(app: &AppHandle, pref: &str, spot: Option<(f64, f64)>) -> Option<(Monitor, (f64, f64))> {
-    if let Some(spot) = spot {
-        let monitors = app.available_monitors().ok()?;
-        if let Some(m) = monitors.into_iter().find(|m| Area::of_monitor(m).contains(spot)) {
-            return Some((m, spot));
+/// Projects a virtual-desktop spot into `screen` when a display's origin shifted
+/// (e.g. `(-1920, 0)` → `(0, 0)` after rebooting without a second screen).
+fn project_spot_to_screen((x, y): (f64, f64), screen: Area) -> (f64, f64) {
+    let lx = if screen.w > 0.0 {
+        if x >= screen.x && x < screen.x + screen.w {
+            x - screen.x
+        } else {
+            (x - screen.x).rem_euclid(screen.w)
         }
+    } else {
+        0.0
+    };
+    let ly = if screen.h > 0.0 {
+        if y >= screen.y && y < screen.y + screen.h {
+            y - screen.y
+        } else {
+            (y - screen.y).rem_euclid(screen.h)
+        }
+    } else {
+        0.0
+    };
+    (screen.x + lx, screen.y + ly)
+}
+
+/// Resolves a saved `IslandSpot` onto a display with `work` and `screen` areas at `scale`.
+/// Keeps the user's chosen grid point or relative spot even when the display's virtual-desktop
+/// origin shifts, the taskbar work area changes at login, or the resolution/DPI scale changes.
+pub fn resolve_floating_spot(
+    saved: &crate::settings::IslandSpot,
+    work: Area,
+    screen: Area,
+    scale: f64,
+) -> (f64, f64) {
+    if let Some(cell) = saved.cell.filter(|&c| c <= 8) {
+        return grid_spot(cell, work, scale);
+    }
+    let raw = (saved.x, saved.y);
+    if screen.contains(raw) {
+        if let Some(cell) = grid_cell(raw, work, scale).or_else(|| grid_cell(raw, screen, scale)) {
+            return grid_spot(cell, work, scale);
+        }
+        return clamp_spot(raw, work, scale);
+    }
+    if let (Some(rx), Some(ry)) = (saved.rx, saved.ry) {
+        if rx.is_finite() && ry.is_finite() {
+            let mapped = (
+                work.x + rx.clamp(0.0, 1.0) * work.w,
+                work.y + ry.clamp(0.0, 1.0) * work.h,
+            );
+            return clamp_spot(mapped, work, scale);
+        }
+    }
+    let projected = project_spot_to_screen(raw, screen);
+    if let Some(cell) = grid_cell(projected, work, scale).or_else(|| grid_cell(projected, screen, scale)) {
+        return grid_spot(cell, work, scale);
+    }
+    clamp_spot(projected, work, scale)
+}
+
+fn make_island_spot(m: &Monitor, spot: (f64, f64), cell: Option<u8>) -> crate::settings::IslandSpot {
+    let work = Area::work_of(m);
+    let screen = Area::of_monitor(m);
+    let scale = m.scale_factor();
+    let cell = cell
+        .filter(|&c| c <= 8)
+        .or_else(|| grid_cell(spot, work, scale))
+        .or_else(|| grid_cell(spot, screen, scale));
+    let rx = if work.w > 0.0 { Some(((spot.0 - work.x) / work.w).clamp(0.0, 1.0)) } else { None };
+    let ry = if work.h > 0.0 { Some(((spot.1 - work.y) / work.h).clamp(0.0, 1.0)) } else { None };
+    crate::settings::IslandSpot {
+        x: spot.0,
+        y: spot.1,
+        cell,
+        rx,
+        ry,
+        display: Some(describe(m).key()),
+    }
+}
+
+/// The display a saved spot is on, or the island's display with its first
+/// spot (top centre) when there is no spot yet. When a saved spot's display
+/// moved in virtual-desktop coordinates or was unplugged, its relative spot
+/// or grid cell is preserved on the target display instead of resetting to top centre.
+fn floating_display(
+    app: &AppHandle,
+    pref: &str,
+    spot: Option<&crate::settings::IslandSpot>,
+) -> Option<(Monitor, (f64, f64))> {
+    if let Some(saved) = spot {
+        let monitors = app.available_monitors().ok()?;
+        let ids: Vec<DisplayId> = monitors.iter().map(describe).collect();
+        let chosen = saved
+            .display
+            .as_deref()
+            .and_then(|d| pick_display(d, &ids))
+            .map(|i| monitors[i].clone())
+            .or_else(|| {
+                pref.starts_with("at:")
+                    .then(|| pick_display(pref, &ids).map(|i| monitors[i].clone()))
+                    .flatten()
+            })
+            .or_else(|| {
+                let raw = (saved.x, saved.y);
+                // Legacy spot without a display key: if a monitor matches a grid point at its
+                // own scale (e.g. 125% vs 100% after a second display shifted origins), prefer it.
+                monitors
+                    .iter()
+                    .find(|m| {
+                        let screen = Area::of_monitor(m);
+                        screen.contains(raw)
+                            && grid_cell(raw, Area::work_of(m), m.scale_factor())
+                                .or_else(|| grid_cell(raw, screen, m.scale_factor()))
+                                .is_some()
+                    })
+                    .or_else(|| {
+                        monitors.iter().find(|m| {
+                            let screen = Area::of_monitor(m);
+                            let work = Area::work_of(m);
+                            let p = project_spot_to_screen(raw, screen);
+                            grid_cell(p, work, m.scale_factor())
+                                .or_else(|| grid_cell(p, screen, m.scale_factor()))
+                                .is_some()
+                        })
+                    })
+                    .or_else(|| {
+                        monitors.iter().find(|m| {
+                            let screen = Area::of_monitor(m);
+                            screen.contains(raw) && Area::work_of(m).contains(raw)
+                        })
+                    })
+                    .or_else(|| monitors.iter().find(|m| Area::of_monitor(m).contains(raw)))
+                    .cloned()
+            })
+            .or_else(|| target_monitor(app, pref))?;
+        let resolved = resolve_floating_spot(
+            saved,
+            Area::work_of(&chosen),
+            Area::of_monitor(&chosen),
+            chosen.scale_factor(),
+        );
+        return Some((chosen, resolved));
     }
     let m = target_monitor(app, pref)?;
     let work = Area::work_of(&m);
@@ -770,6 +941,8 @@ fn set_layout(win: &WebviewWindow, next: IslandLayout) {
     }
 }
 
+static PLACED_GEOMETRY: Mutex<Option<(i32, i32, u32, u32)>> = Mutex::new(None);
+
 /// Puts the window where `pos` says at `pw`×`ph`, on display `m`.
 fn place_window(win: &WebviewWindow, m: &Monitor, (x, y): (i32, i32), pw: u32, ph: u32) {
     // GTK never sizes a non-resizable window below its natural size (200 px
@@ -779,31 +952,40 @@ fn place_window(win: &WebviewWindow, m: &Monitor, (x, y): (i32, i32), pw: u32, p
     // still offers the user nothing to resize it by. (Found by @YossiYad, #44.)
     #[cfg(target_os = "linux")]
     let _ = win.set_resizable(true);
-    let _ = win.set_size(PhysicalSize::new(pw, ph));
     let _ = win.set_position(PhysicalPosition::new(x, y));
+    let _ = win.set_size(PhysicalSize::new(pw, ph));
     let (lx, ly) = logical_origin(m);
     platform::pin_to_monitor(win, lx, ly);
-    // Moving across displays can rescale the window: re-assert the physical size.
+    // Moving across displays can rescale or shift the window: re-assert size and position.
     let _ = win.set_size(PhysicalSize::new(pw, ph));
+    let _ = win.set_position(PhysicalPosition::new(x, y));
     let _ = win.set_always_on_top(true);
 
     // On Windows, moving across displays or waking from the strip can clamp or lag
-    // the resize. If the physical inner size differs from what was requested, retry once.
-    if let Ok(got) = win.inner_size() {
-        if got.width != pw || got.height != ph {
+    // the resize/move. If the physical inner size or outer position differs from what was requested, retry once.
+    let size_mismatch = win.inner_size().map(|got| got.width != pw || got.height != ph).unwrap_or(false);
+    let pos_mismatch = cfg!(windows)
+        && win
+            .outer_position()
+            .map(|got| (got.x - x).abs() > 1 || (got.y - y).abs() > 1)
+            .unwrap_or(false);
+    if size_mismatch || pos_mismatch {
+        if let Ok(got) = win.inner_size() {
             let ms = m.size();
             crate::log::line(format!(
-                "window size mismatch: wanted {pw}x{ph}, got {}x{} (scale {}, monitor {}x{})",
+                "window size mismatch: wanted {pw}x{ph} at ({x},{y}), got {}x{} (scale {}, monitor {}x{})",
                 got.width,
                 got.height,
                 m.scale_factor(),
                 ms.width,
                 ms.height
             ));
-            let _ = win.set_size(PhysicalSize::new(pw, ph));
-            let _ = win.set_position(PhysicalPosition::new(x, y));
         }
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+        let _ = win.set_size(PhysicalSize::new(pw, ph));
+        let _ = win.set_position(PhysicalPosition::new(x, y));
     }
+    *PLACED_GEOMETRY.lock().unwrap() = Some((x, y, pw, ph));
 }
 
 /// The page saw the floating pill being dragged: the window follows the
@@ -848,9 +1030,13 @@ pub fn begin_drag(app: &AppHandle) -> bool {
 fn end_drag(app: &AppHandle, win: &WebviewWindow) {
     let shared = app.state::<crate::Shared>();
     let (Ok(origin), Ok(scale)) = (win.outer_position(), win.scale_factor()) else { return };
+    let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
     let r = *shared.gate.rect.lock().unwrap();
     let (ox, oy) = (origin.x as f64, origin.y as f64);
-    let (left, top, w, h) = if r.w > 0.0 {
+    let (left, top, w, h) = if collapsed {
+        let (cw, ch) = clamp_collapsed(*shared.gate.collapsed_size.lock().unwrap());
+        (ox, oy, cw * scale, ch * scale)
+    } else if r.w > 0.0 {
         (ox + r.x * scale, oy + r.y * scale, r.w * scale, r.h * scale)
     } else {
         let cx = ox + layout().cx * scale;
@@ -866,7 +1052,7 @@ fn end_drag(app: &AppHandle, win: &WebviewWindow) {
         return;
     };
     let spot = spot_from_drop(top, top + h, centre.0, Area::work_of(m), m.scale_factor());
-    set_spot(app, spot);
+    set_spot(app, m, spot, None);
 }
 
 /// Settings → General → Position: the pill to one of the nine grid points of
@@ -878,10 +1064,11 @@ pub fn snap_to_cell(app: &AppHandle, cell: u8) -> bool {
         if !floating_on(&s) || cell > 8 {
             return false;
         }
-        (s.screen.clone(), s.island_spot.map(|p| (p.x, p.y)))
+        (s.screen.clone(), s.island_spot.clone())
     };
-    let Some((m, _)) = floating_display(app, &pref, spot) else { return false };
-    set_spot(app, grid_spot(cell, Area::work_of(&m), m.scale_factor()));
+    let Some((m, _)) = floating_display(app, &pref, spot.as_ref()) else { return false };
+    let pos = grid_spot(cell, Area::work_of(&m), m.scale_factor());
+    set_spot(app, &m, pos, Some(cell));
     true
 }
 
@@ -890,18 +1077,22 @@ pub fn current_cell(app: &AppHandle) -> Option<u8> {
     let shared = app.try_state::<crate::Shared>()?;
     let (pref, spot) = {
         let s = shared.settings.lock().unwrap();
-        (s.screen.clone(), s.island_spot.map(|p| (p.x, p.y)))
+        (s.screen.clone(), s.island_spot.clone())
     };
-    let (m, spot) = floating_display(app, &pref, spot)?;
-    grid_cell(spot, Area::work_of(&m), m.scale_factor())
+    if let Some(cell) = spot.as_ref().and_then(|s| s.cell).filter(|&c| c <= 8) {
+        return Some(cell);
+    }
+    let (m, pos) = floating_display(app, &pref, spot.as_ref())?;
+    grid_cell(pos, Area::work_of(&m), m.scale_factor())
+        .or_else(|| grid_cell(pos, Area::of_monitor(&m), m.scale_factor()))
 }
 
 /// Saves the floating pill's new spot and places the window for it.
-fn set_spot(app: &AppHandle, spot: (f64, f64)) {
+fn set_spot(app: &AppHandle, m: &Monitor, spot: (f64, f64), cell: Option<u8>) {
     let shared = app.state::<crate::Shared>();
     let (snapshot, pref) = {
         let mut s = shared.settings.lock().unwrap();
-        s.island_spot = Some(crate::settings::IslandSpot { x: spot.0, y: spot.1 });
+        s.island_spot = Some(make_island_spot(m, spot, cell));
         (s.clone(), s.screen.clone())
     };
     if let Err(err) = crate::settings::save(&snapshot) {
@@ -926,15 +1117,56 @@ pub fn island_top_centre(app: &AppHandle) -> Option<(f64, f64, f64)> {
     Some((origin.x as f64 + (r.x + r.w / 2.0) * scale, origin.y as f64 + r.y * scale, scale))
 }
 
+pub fn set_enabled(app: &AppHandle, enabled: bool) {
+    let Some(shared) = app.try_state::<crate::Shared>() else { return };
+    if enabled {
+        let pref = shared.settings.lock().unwrap().screen.clone();
+        let collapsed = shared.gate.collapsed.load(Ordering::Relaxed);
+        let size = *shared.gate.collapsed_size.lock().unwrap();
+        apply_geometry(app, &pref, collapsed.then_some(size));
+        if let Some(win) = window(app) {
+            let _ = win.show();
+        }
+        shared.gate.set_active(!collapsed);
+        platform::set_pointer_watch(!collapsed);
+        refresh_click_through(app, &shared.gate);
+    } else {
+        shared.gate.set_active(false);
+        platform::set_pointer_watch(false);
+        *PLACED_GEOMETRY.lock().unwrap() = None;
+        if let Some(win) = window(app) {
+            let _ = win.hide();
+        }
+    }
+}
+
 pub fn apply_geometry(app: &AppHandle, pref: &str, collapsed: Option<(f64, f64)>) {
     let Some(win) = window(app) else { return };
+    if app.try_state::<crate::Shared>().is_some_and(|s| !s.settings.lock().unwrap().notch_enabled) {
+        *PLACED_GEOMETRY.lock().unwrap() = None;
+        let _ = win.hide();
+        return;
+    }
 
     let floating = app.try_state::<crate::Shared>().and_then(|shared| {
         let s = shared.settings.lock().unwrap();
-        floating_on(&s).then(|| s.island_spot.map(|p| (p.x, p.y)))
+        floating_on(&s).then(|| s.island_spot.clone())
     });
-    if let Some(spot) = floating {
-        let Some((m, spot)) = floating_display(app, pref, spot) else { return };
+    if let Some(saved_spot) = floating {
+        let Some((m, spot)) = floating_display(app, pref, saved_spot.as_ref()) else { return };
+        if let Some(ref prev) = saved_spot {
+            if prev.display.is_none() {
+                if let Some(shared) = app.try_state::<crate::Shared>() {
+                    let upgraded = make_island_spot(&m, spot, prev.cell);
+                    let snapshot = {
+                        let mut s = shared.settings.lock().unwrap();
+                        s.island_spot = Some(upgraded);
+                        s.clone()
+                    };
+                    let _ = crate::settings::save(&snapshot);
+                }
+            }
+        }
         let scale = m.scale_factor();
         let (lw, lh) = collapsed
             .map(clamp_collapsed)
@@ -977,17 +1209,95 @@ pub fn clamp_collapsed((w, h): (f64, f64)) -> (f64, f64) {
     (ok(w, PANEL_W), ok(h, PANEL_H))
 }
 
-/// Position, size and scale of the monitor the island lives on. Any change here
-/// means the island has to be placed again.
-fn current_screen_key(app: &AppHandle) -> Option<(i32, i32, u32, u32, u64)> {
+type ScreenKey = (i32, i32, u32, u32, i32, i32, u32, u32, u64, usize);
+
+/// Position, size, work area and scale of the monitor the island lives on, plus
+/// the number of connected displays. Any change here means the island has to be
+/// placed again.
+fn current_screen_key(app: &AppHandle) -> Option<ScreenKey> {
+    let count = app.available_monitors().map(|m| m.len()).unwrap_or(0);
+    let m = {
+        let shared = app.try_state::<crate::Shared>();
+        let (pref, floating) = match &shared {
+            Some(s) => {
+                let guard = s.settings.lock().unwrap();
+                (guard.screen.clone(), floating_on(&guard).then(|| guard.island_spot.clone()))
+            }
+            None => ("primary".into(), None),
+        };
+        if let Some(spot) = floating {
+            floating_display(app, &pref, spot.as_ref()).map(|(m, _)| m)?
+        } else {
+            target_monitor(app, &pref)?
+        }
+    };
+    let p = m.position();
+    let size = m.size();
+    let wa = m.work_area();
+    Some((
+        p.x,
+        p.y + top_inset(&m),
+        size.width,
+        size.height,
+        wa.position.x,
+        wa.position.y,
+        wa.size.width,
+        wa.size.height,
+        m.scale_factor().to_bits(),
+        count,
+    ))
+}
+
+fn reposition_now(app: &AppHandle, gate: &PollGate) {
     let pref = app
         .try_state::<crate::Shared>()
         .map(|s| s.settings.lock().unwrap().screen.clone())
         .unwrap_or_else(|| "primary".into());
-    let m = target_monitor(app, &pref)?;
-    let p = m.position();
-    let size = m.size();
-    Some((p.x, p.y + top_inset(&m), size.width, size.height, m.scale_factor().to_bits()))
+    let collapsed = gate.collapsed.load(Ordering::Relaxed);
+    let size = *gate.collapsed_size.lock().unwrap();
+    apply_geometry(app, &pref, collapsed.then_some(size));
+    refresh_click_through(app, gate);
+    let _ = app.emit_to(WINDOW_LABEL, "screen-changed", ());
+}
+
+fn check_screen_change(
+    app: &AppHandle,
+    gate: &PollGate,
+    last_screen: &mut Option<ScreenKey>,
+    last_drift: &mut Option<(i32, i32, u32, u32)>,
+) {
+    let now = current_screen_key(app);
+    if now.is_some() && now != *last_screen {
+        let first = last_screen.is_none();
+        *last_screen = now;
+        *last_drift = None;
+        if !first {
+            crate::log::line("display layout changed — repositioning".to_string());
+            reposition_now(app, gate);
+            return;
+        }
+    }
+    if cfg!(windows) && !DRAGGING.load(Ordering::Relaxed) {
+        if let (Some((px, py, pw, ph)), Some(win)) = (*PLACED_GEOMETRY.lock().unwrap(), window(app)) {
+            if let (Ok(pos), Ok(size)) = (win.outer_position(), win.inner_size()) {
+                let actual = (pos.x, pos.y, size.width, size.height);
+                let drifted = (pos.x - px).abs() > 2
+                    || (pos.y - py).abs() > 2
+                    || size.width.abs_diff(pw) > 2
+                    || size.height.abs_diff(ph) > 2;
+                if drifted && *last_drift != Some(actual) {
+                    *last_drift = Some(actual);
+                    crate::log::line(format!(
+                        "window drifted to ({},{}) {}x{}, restoring ({px},{py}) {pw}x{ph}",
+                        pos.x, pos.y, size.width, size.height
+                    ));
+                    reposition_now(app, gate);
+                } else if !drifted {
+                    *last_drift = None;
+                }
+            }
+        }
+    }
 }
 
 /// Emits `cursor` (window-logical coordinates) at ~60 Hz while the island is
@@ -995,9 +1305,9 @@ fn current_screen_key(app: &AppHandle) -> Option<(i32, i32, u32, u32, u64)> {
 pub fn spawn_cursor_poll(app: AppHandle, gate: Arc<PollGate>) {
     std::thread::spawn(move || {
         let mut was_down = false;
-        // Remembered across wakes so a display change while hidden is noticed the
-        // moment the island comes back.
-        let mut last_screen: Option<(i32, i32, u32, u32, u64)> = None;
+        // Remembered across wakes so a display change while hidden is noticed at once.
+        let mut last_screen: Option<ScreenKey> = current_screen_key(&app);
+        let mut last_drift: Option<(i32, i32, u32, u32)> = None;
         // Without a cursor to read (Linux) the loop only watches the display
         // layout, and twice a second is plenty for that: waking at 60 Hz just to
         // find no cursor costs CPU for nothing.
@@ -1006,9 +1316,14 @@ pub fn spawn_cursor_poll(app: AppHandle, gate: Arc<PollGate>) {
             // Parked. Folded on Windows, a glance at the cursor four times a
             // second: on the closed island, it is told to wake up, whether or
             // not the webview delivers the pointer to such a small window.
+            let mut idle_ticks: u32 = 0;
             loop {
                 if gate.wait_active_for(Duration::from_millis(250)) {
                     break;
+                }
+                idle_ticks = idle_ticks.wrapping_add(1);
+                if idle_ticks % 2 == 0 {
+                    check_screen_change(&app, &gate, &mut last_screen, &mut last_drift);
                 }
                 if platform::CURSOR_POLL && gate.collapsed.load(Ordering::Relaxed) {
                     wake_if_hovered(&app, &gate);
@@ -1030,15 +1345,7 @@ pub fn spawn_cursor_poll(app: AppHandle, gate: Arc<PollGate>) {
                 // is already running, so this costs one monitor query.
                 ticks = ticks.wrapping_add(1);
                 if ticks % screen_every == 0 {
-                    let now = current_screen_key(&app);
-                    if now.is_some() && now != last_screen {
-                        let first = last_screen.is_none();
-                        last_screen = now;
-                        if !first {
-                            crate::log::line("display layout changed — repositioning".to_string());
-                            let _ = app.emit_to(WINDOW_LABEL, "screen-changed", ());
-                        }
-                    }
+                    check_screen_change(&app, &gate, &mut last_screen, &mut last_drift);
                 }
 
                 let Some(win) = window(&app) else { continue };

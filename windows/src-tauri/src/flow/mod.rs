@@ -117,20 +117,36 @@ fn is_terminal(id: &str) -> bool {
 
 // ── Setup, on and off ─────────────────────────────────────────────────────────
 
-/// The island's pill shows the dictation: while the island is the floating
-/// pill, unless the user turned it off (Dictation settings).
-fn island_pill(app: &AppHandle, prefs: &Prefs) -> bool {
-    prefs.in_island
-        && app.try_state::<crate::Shared>().is_some_and(|s| crate::island::floating_on(&s.settings.lock().unwrap()))
+/// Whether the Flow module is enabled in the sidebar.
+pub fn module_enabled(app: &AppHandle) -> bool {
+    app.try_state::<crate::Shared>()
+        .map(|s| s.settings.lock().unwrap().flow_enabled)
+        .unwrap_or(true)
 }
 
-/// The island's style changed (Settings → General): the dictation follows it
-/// into the floating pill, or back to a pill of its own.
+/// The island's pill shows the dictation: while the island is enabled and is the
+/// floating pill, unless the user turned it off (Dictation settings).
+fn island_pill(app: &AppHandle, prefs: &Prefs) -> bool {
+    prefs.in_island
+        && app.try_state::<crate::Shared>().is_some_and(|s| {
+            let st = s.settings.lock().unwrap();
+            st.notch_enabled && crate::island::floating_on(&st)
+        })
+}
+
+/// The island's style or module state changed: the dictation follows it
+/// into the floating pill, or back to a pill of its own, and turns on/off with Flow.
 pub fn island_style_changed(app: &AppHandle) {
     let Some(flow) = app.try_state::<Arc<Flow>>() else { return };
+    let flow = flow.inner().clone();
     let prefs = flow.store.lock().unwrap().prefs.clone();
     let on = island_pill(app, &prefs);
     pill::update(app, |s| s.in_island = on);
+    if module_enabled(app) && prefs.enabled {
+        enable(app, &flow);
+    } else {
+        disable(app, &flow);
+    }
 }
 
 pub fn init(app: &AppHandle) {
@@ -153,7 +169,7 @@ pub fn setup(app: &AppHandle) {
         s.hide_resting = !prefs.show_pill;
         s.in_island = in_island;
     });
-    if prefs.enabled {
+    if module_enabled(app) && prefs.enabled {
         enable(app, &flow);
     }
     crate::voice::sync(app);
@@ -554,10 +570,11 @@ pub fn flow_set_prefs(app: AppHandle, flow: State<Arc<Flow>>, mut prefs: Prefs) 
         s.in_island = in_island;
     });
     let restart = before.key != prefs.key || before.key_combo != prefs.key_combo;
-    if before.enabled && (!prefs.enabled || restart) {
+    let mod_on = module_enabled(&app);
+    if before.enabled && (!prefs.enabled || !mod_on || restart) {
         disable(&app, &flow);
     }
-    if prefs.enabled && (!before.enabled || restart) {
+    if mod_on && prefs.enabled && (!before.enabled || restart || flow.running.lock().unwrap().is_none()) {
         enable(&app, &flow);
     }
     if before.voice != prefs.voice || before.mic != prefs.mic {

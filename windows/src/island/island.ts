@@ -170,8 +170,9 @@ export class Island {
   private uploadTens = 0;
   private uploadDone = false;
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, initialLayout?: IslandLayout) {
     this.root = root;
+    if (initialLayout) this.layout = initialLayout;
     this.desktop = new DesktopLink({
       reveal: () => this.reveal(),
       wardrobeFromDesktop: () => this.wardrobeFromDesktop(),
@@ -983,10 +984,13 @@ export class Island {
 
   /** Island rect in window coordinates (origin top-left of the 720×320 window). */
   private islandRect(): { x: number; y: number; w: number; h: number } {
-    const viewport = {
-      w: window.innerWidth > 0 ? window.innerWidth : PANEL_W,
-      h: window.innerHeight > 0 ? window.innerHeight : PANEL_H,
-    };
+    const viewport =
+      this.collapsed && this.collapsedTo.w > 0 && this.collapsedTo.h > 0
+        ? { w: this.collapsedTo.w, h: this.collapsedTo.h }
+        : {
+            w: window.innerWidth > 0 ? window.innerWidth : PANEL_W,
+            h: window.innerHeight > 0 ? window.innerHeight : PANEL_H,
+          };
     return islandBox(this.layout, viewport, this.width.value, this.height.value);
   }
 
@@ -1167,6 +1171,7 @@ export class Island {
         if (s) this.setDictation(s);
       });
     }
+    window.addEventListener?.("resize", () => this.applyGeometry());
 
     // No browser menu over Mochi: his right-click is the wardrobe. Everywhere
     // else (the chat field) the webview keeps its own menu.

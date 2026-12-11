@@ -170,6 +170,10 @@ export interface Settings {
   language: string;
   /** Synced lyrics on the music cards, from LRCLIB (src-tauri/src/lyrics.rs). Off by default. */
   lyricsEnabled: boolean;
+  /** Sidebar module switches: Flow, Notch (the island) and Mail. All on by default. */
+  flowEnabled: boolean;
+  notchEnabled: boolean;
+  mailEnabled: boolean;
   /**
    * The phone link for Coucou for Android is on. Rust owns it (only the switch in
    * Settings → Android phone turns it on): whatever the page sends back is ignored.
@@ -224,6 +228,9 @@ export const DEFAULT_SETTINGS: Settings = {
   pillColors: {},
   language: "",
   lyricsEnabled: false,
+  flowEnabled: true,
+  notchEnabled: true,
+  mailEnabled: true,
 };
 
 type Listener = () => void;

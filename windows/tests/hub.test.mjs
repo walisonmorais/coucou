@@ -133,3 +133,41 @@ test("the sidebar uses the selected language on its first render", async () => {
     off();
   }
 });
+
+test("module switches turn Flow, Notch and Mail on and off and navigate away from disabled modules", async () => {
+  const toggled = [];
+  const root = dom.root();
+  const hub = await startHub(root, {
+    version: "test",
+    flowPages: Object.fromEntries(FLOW_PAGES.map((page) => [page.id, (container) => {
+      container.append(h("h1", { text: page.title() }));
+    }])),
+    renderNotch: async () => {},
+    onModuleToggle: (mod, enabled) => {
+      toggled.push([mod, enabled]);
+    },
+  });
+  for (const input of root.find(".hub-search-input")) input.value = "";
+  const switches = root.find(".hub-group-switch");
+  const lists = root.find(".hub-group-items");
+  const buttons = root.find(".hub-item");
+
+  // Navigate to Notch -> General, then turn Notch off: jumps back to Flow -> Dictation
+  buttons[FLOW_PAGES.length].fire("click");
+  await settle();
+  assert.equal(hub.current(), "general");
+
+  switches[1].fire("click");
+  await settle();
+  assert.deepEqual(toggled, [["notch", false]]);
+  assert.equal(switches[1].classList.contains("on"), false);
+  assert.equal(lists[1].classList.contains("off"), true);
+  assert.equal(hub.current(), "dictation");
+
+  // Turn Notch back on
+  switches[1].fire("click");
+  await settle();
+  assert.deepEqual(toggled, [["notch", false], ["notch", true]]);
+  assert.equal(switches[1].classList.contains("on"), true);
+  assert.equal(lists[1].classList.contains("off"), false);
+});
