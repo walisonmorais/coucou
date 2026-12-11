@@ -763,6 +763,7 @@ mod tests {
             shuffle: false,
             repeat: false,
             volume: 40,
+            ..PlayerState::default()
         };
         let json = serde_json::to_value(&state).unwrap();
         assert_eq!(json["running"], true);
