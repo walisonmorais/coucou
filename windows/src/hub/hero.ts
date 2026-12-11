@@ -402,7 +402,8 @@ export function troupe(canvas: HTMLCanvasElement, cast: MochiSpec[], width: numb
         // Eyes: the pointer when it is over the band, else where they walk.
         if (pointer) {
           w.engine.lookX = Math.max(-1, Math.min(1, (pointer.x - w.x) / 160));
-          w.engine.lookY = Math.max(-1, Math.min(1, (pointer.y - (ch - s * 0.6)) / 120));
+          // The engine's y goes up (mochi/desktop-logic.ts, gaze); the screen's goes down.
+          w.engine.lookY = Math.max(-1, Math.min(1, -(pointer.y - (ch - s * 0.6)) / 120));
         } else {
           w.engine.lookX = w.dir * 0.5;
           w.engine.lookY = 0.1 + 0.1 * Math.sin(t + w.spec.start * 7);
@@ -443,7 +444,8 @@ export function liveMochi(canvas: HTMLCanvasElement, color = "#F5F6F8", state: B
       if (!ctx || w === 0) return;
       if (mouse) {
         engine.lookX = Math.max(-1, Math.min(1, mouse.x / 300));
-        engine.lookY = Math.max(-1, Math.min(1, mouse.y / 300));
+        // The engine's y goes up (mochi/desktop-logic.ts, gaze); the screen's goes down.
+        engine.lookY = Math.max(-1, Math.min(1, -mouse.y / 300));
       }
       stepEngine(engine, dt);
       ctx.clearRect(0, 0, w, h);

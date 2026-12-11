@@ -207,14 +207,32 @@ impl FlowKey {
     }
 }
 
-/// The key names a shortcut may use: modifiers, letters, digits, F1–F24 and
-/// a few others every keyboard has in the same place.
+/// The keys beyond letters, digits and F1–F24 a shortcut may use, by their
+/// KeyboardEvent.code name (where the key sits, whatever the layout prints on it).
+pub const OTHER_CODES: &[&str] = &[
+    "Space", "Backquote", "Insert", "Pause", "ScrollLock", "CapsLock", "ContextMenu",
+    "Tab", "Enter", "Backspace", "Delete", "Home", "End", "PageUp", "PageDown",
+    "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "NumLock", "PrintScreen",
+    "Minus", "Equal", "BracketLeft", "BracketRight", "Backslash", "Semicolon", "Quote",
+    "Comma", "Period", "Slash", "IntlBackslash", "IntlRo",
+    "NumpadMultiply", "NumpadAdd", "NumpadSubtract", "NumpadDecimal", "NumpadDivide", "NumpadEnter",
+];
+
+/// The mouse's middle, back ("Mouse 4") and forward ("Mouse 5") buttons: held
+/// like a key. Windows only: the Linux listener reads the keyboard alone.
+pub const MOUSE_CODES: &[&str] = &["MouseMiddle", "MouseBack", "MouseForward"];
+
+/// The key names a shortcut may use: modifiers, letters, digits, F1–F24, the
+/// numeric keypad, the other keys of a keyboard, and the mouse's side buttons.
+/// Escape is never one: it cancels.
 pub fn known_code(code: &str) -> bool {
     is_modifier_code(code)
         || code.strip_prefix("Key").is_some_and(|c| c.len() == 1 && c.chars().all(|ch| ch.is_ascii_uppercase()))
         || code.strip_prefix("Digit").is_some_and(|c| c.len() == 1 && c.chars().all(|ch| ch.is_ascii_digit()))
+        || code.strip_prefix("Numpad").is_some_and(|c| c.len() == 1 && c.chars().all(|ch| ch.is_ascii_digit()))
         || code.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=24).contains(&n))
-        || matches!(code, "Space" | "Backquote" | "Insert" | "Pause" | "ScrollLock" | "CapsLock" | "ContextMenu")
+        || OTHER_CODES.contains(&code)
+        || (cfg!(windows) && MOUSE_CODES.contains(&code))
 }
 
 pub fn is_modifier_code(code: &str) -> bool {
@@ -327,6 +345,12 @@ mod tests {
         assert_eq!(FlowKey::Custom.codes(&["Hyper".into(), "KeyF".into(), "KeyF".into()]), ["KeyF"]);
         let five: Vec<String> = ["ControlLeft", "AltLeft", "ShiftLeft", "MetaLeft", "KeyF"].map(String::from).to_vec();
         assert_eq!(FlowKey::Custom.codes(&five), ["ControlRight"]);
+        // The keypad, the keys around the letters, the arrows; the mouse on Windows only.
+        let more: Vec<String> = ["ControlLeft", "Numpad5", "Minus", "ArrowUp"].map(String::from).to_vec();
+        assert_eq!(FlowKey::Custom.codes(&more), more);
+        assert_eq!(FlowKey::Custom.codes(&["Escape".into()]), ["ControlRight"]);
+        let mouse = FlowKey::Custom.codes(&["MouseForward".into()]);
+        assert_eq!(mouse, if cfg!(windows) { vec!["MouseForward".to_string()] } else { vec!["ControlRight".to_string()] });
         // The other keys' names, written to the prefs, are kept as they come.
         assert_eq!(serde_json::to_string(&FlowKey::LeftShift).unwrap(), "\"left_shift\"");
         assert_eq!(serde_json::from_str::<FlowKey>("\"custom\"").unwrap(), FlowKey::Custom);

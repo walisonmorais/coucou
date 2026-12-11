@@ -19,8 +19,9 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, EnumWindows, GetForegroundWindow, GetMessageW, GetWindowTextLengthW,
     GetWindowThreadProcessId, IsWindowVisible, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
-    UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_QUIT,
-    WM_SYSKEYDOWN, WM_SYSKEYUP,
+    UnhookWindowsHookEx, HHOOK, KBDLLHOOKSTRUCT, LLKHF_EXTENDED, LLKHF_INJECTED, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL,
+    WH_MOUSE_LL, WM_KEYDOWN, WM_KEYUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    WM_XBUTTONDOWN, WM_XBUTTONUP,
 };
 
 use super::logic::{is_modifier_code, Combo, ComboEdge};
@@ -38,6 +39,18 @@ const VK_LMENU: u32 = 0xA4;
 const VK_RMENU: u32 = 0xA5;
 const VK_LWIN: u32 = 0x5B;
 const VK_RWIN: u32 = 0x5C;
+const VK_MBUTTON: u32 = 0x04;
+const VK_XBUTTON1: u32 = 0x05;
+const VK_XBUTTON2: u32 = 0x06;
+/// A key told by where it sits (its scan code) rather than by its virtual key,
+/// which moves with the layout (ABNT2's Ç, the keypad without Num Lock…):
+/// `BY_SCAN | extended << 8 | scan`. Above every virtual key.
+const BY_SCAN: u32 = 0x1_0000;
+const fn scan(code: u32, extended: bool) -> u32 {
+    BY_SCAN | (extended as u32) << 8 | code
+}
+/// Injected by another program (LLMHF_INJECTED).
+const MOUSE_INJECTED: u32 = 0x1;
 /// Unassigned: pressed and released by Coucou so a held Alt or Win, once let
 /// go, opens neither the app's menu bar nor the Start menu.
 const VK_MASK: u16 = 0xE8;
@@ -66,6 +79,52 @@ pub fn code_vk(code: &str) -> Option<u32> {
         "ScrollLock" => 0x91,
         "CapsLock" => 0x14,
         "ContextMenu" => 0x5D,
+        "Tab" => 0x09,
+        "Backspace" => 0x08,
+        "NumLock" => 0x90,
+        "PrintScreen" => 0x2C,
+        "MouseMiddle" => VK_MBUTTON,
+        "MouseBack" => VK_XBUTTON1,
+        "MouseForward" => VK_XBUTTON2,
+        // By scan code: the same key whatever the layout and Num Lock.
+        "Enter" => scan(0x1C, false),
+        "NumpadEnter" => scan(0x1C, true),
+        "Delete" => scan(0x53, true),
+        "Home" => scan(0x47, true),
+        "End" => scan(0x4F, true),
+        "PageUp" => scan(0x49, true),
+        "PageDown" => scan(0x51, true),
+        "ArrowUp" => scan(0x48, true),
+        "ArrowDown" => scan(0x50, true),
+        "ArrowLeft" => scan(0x4B, true),
+        "ArrowRight" => scan(0x4D, true),
+        "Minus" => scan(0x0C, false),
+        "Equal" => scan(0x0D, false),
+        "BracketLeft" => scan(0x1A, false),
+        "BracketRight" => scan(0x1B, false),
+        "Backslash" => scan(0x2B, false),
+        "Semicolon" => scan(0x27, false),
+        "Quote" => scan(0x28, false),
+        "Comma" => scan(0x33, false),
+        "Period" => scan(0x34, false),
+        "Slash" => scan(0x35, false),
+        "IntlBackslash" => scan(0x56, false),
+        "IntlRo" => scan(0x73, false),
+        "NumpadMultiply" => scan(0x37, false),
+        "NumpadSubtract" => scan(0x4A, false),
+        "NumpadAdd" => scan(0x4E, false),
+        "NumpadDecimal" => scan(0x53, false),
+        "NumpadDivide" => scan(0x35, true),
+        "Numpad7" => scan(0x47, false),
+        "Numpad8" => scan(0x48, false),
+        "Numpad9" => scan(0x49, false),
+        "Numpad4" => scan(0x4B, false),
+        "Numpad5" => scan(0x4C, false),
+        "Numpad6" => scan(0x4D, false),
+        "Numpad1" => scan(0x4F, false),
+        "Numpad2" => scan(0x50, false),
+        "Numpad3" => scan(0x51, false),
+        "Numpad0" => scan(0x52, false),
         _ => {
             if let Some(c) = code.strip_prefix("Key").filter(|c| c.len() == 1) {
                 c.as_bytes()[0] as u32 // 'A'..'Z' are their own virtual keys
@@ -109,7 +168,8 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
         if info.flags.0 & LLKHF_INJECTED.0 == 0 {
             let down = matches!(wparam.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
             let up = matches!(wparam.0 as u32, WM_KEYUP | WM_SYSKEYUP);
-            if on_key(info.vkCode, down, up) {
+            let at = scan(info.scanCode & 0xFF, info.flags.0 & LLKHF_EXTENDED.0 != 0);
+            if on_key(info.vkCode, at, down, up) {
                 // A shortcut's own letter (Alt + Shift + F): the app in front
                 // never gets it, or it would act on it too.
                 return LRESULT(1);
@@ -119,11 +179,41 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
     CallNextHookEx(None, code, wparam, lparam)
 }
 
-/// One key; true when the app in front must not get it.
-fn on_key(vk: u32, down: bool, up: bool) -> bool {
+/// The mouse's middle and side buttons: held like a key when the shortcut
+/// has them (and then the app in front never gets their click); any other
+/// click is left alone.
+unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code >= 0 {
+        let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+        if info.flags & MOUSE_INJECTED == 0 {
+            let message = wparam.0 as u32;
+            let vk = match message {
+                WM_MBUTTONDOWN | WM_MBUTTONUP => Some(VK_MBUTTON),
+                WM_XBUTTONDOWN | WM_XBUTTONUP => match (info.mouseData >> 16) & 0xFFFF {
+                    1 => Some(VK_XBUTTON1),
+                    2 => Some(VK_XBUTTON2),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let watched = vk.is_some_and(|vk| WATCH.lock().unwrap().as_ref().is_some_and(|w| w.vks.contains(&vk)));
+            if let (Some(vk), true) = (vk, watched) {
+                let down = matches!(message, WM_MBUTTONDOWN | WM_XBUTTONDOWN);
+                if on_key(vk, vk, down, !down) {
+                    return LRESULT(1);
+                }
+            }
+        }
+    }
+    CallNextHookEx(None, code, wparam, lparam)
+}
+
+/// One key, by its virtual key and its place (`scan`); true when the app in
+/// front must not get it.
+fn on_key(vk: u32, at: u32, down: bool, up: bool) -> bool {
     let mut guard = WATCH.lock().unwrap();
     let Some(w) = guard.as_mut() else { return false };
-    if let Some(i) = w.vks.iter().position(|&k| k == vk) {
+    if let Some(i) = w.vks.iter().position(|&k| k == vk || k == at) {
         if !down && !up {
             return false;
         }
@@ -196,6 +286,7 @@ pub fn listen(codes: &[String], tx: Sender<(KeyEvent, Instant)>) -> Result<KeyLi
     }
     let modifier: Vec<bool> = codes.iter().map(|c| is_modifier_code(c)).collect();
     let masks = vks.iter().any(|&v| matches!(v, VK_LMENU | VK_LWIN | VK_RWIN));
+    let mouse = vks.iter().any(|&v| matches!(v, VK_MBUTTON | VK_XBUTTON1 | VK_XBUTTON2));
     *WATCH.lock().unwrap() = Some(Watch { combo: Combo::new(vks.len()), vks, modifier, masks });
     *SINK.lock().unwrap() = Some(tx);
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<u32, String>>();
@@ -210,11 +301,27 @@ pub fn listen(codes: &[String], tx: Sender<(KeyEvent, Instant)>) -> Result<KeyLi
                     return;
                 }
             };
+            // The mouse is watched only for a shortcut with one of its buttons.
+            let mouse_handle: Option<HHOOK> = if mouse {
+                match SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), module.map(Into::into), 0) {
+                    Ok(h) => Some(h),
+                    Err(err) => {
+                        let _ = UnhookWindowsHookEx(handle);
+                        let _ = ready_tx.send(Err(err.to_string()));
+                        return;
+                    }
+                }
+            } else {
+                None
+            };
             let _ = ready_tx.send(Ok(GetCurrentThreadId()));
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
+            }
+            if let Some(h) = mouse_handle {
+                let _ = UnhookWindowsHookEx(h);
             }
             let _ = UnhookWindowsHookEx(handle);
         })
@@ -229,7 +336,9 @@ pub fn listen(codes: &[String], tx: Sender<(KeyEvent, Instant)>) -> Result<KeyLi
 /// Waits (up to a second) until the dictation keys are up, so the paste is a
 /// plain Ctrl+V and not Ctrl+Alt+V or Ctrl+Shift+V.
 pub fn wait_key_released(codes: &[String]) {
-    let vks: Vec<i32> = codes.iter().filter_map(|c| code_vk(c)).map(|v| v as i32).collect();
+    // A key told by its place has no virtual key to ask about; it is not a
+    // modifier either, so it can't turn the paste into another shortcut.
+    let vks: Vec<i32> = codes.iter().filter_map(|c| code_vk(c)).filter(|&v| v < BY_SCAN).map(|v| v as i32).collect();
     let until = Instant::now() + Duration::from_secs(1);
     while Instant::now() < until {
         let held = vks.iter().any(|&vk| (unsafe { GetAsyncKeyState(vk) } as u16) & 0x8000 != 0);
