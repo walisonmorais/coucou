@@ -377,17 +377,29 @@ pub fn padded(chunk: &[f32]) -> Vec<f32> {
 
 /// Transcribes 16 kHz mono audio.
 pub fn transcribe(samples: &[f32]) -> Option<Transcript> {
+    transcribe_with_progress(samples, |_, _| {})
+}
+
+/// Transcribes 16 kHz mono audio, telling `progress` after each piece how many
+/// samples are done out of all of them (a call's notes show it as a percentage).
+pub fn transcribe_with_progress(samples: &[f32], mut progress: impl FnMut(usize, usize)) -> Option<Transcript> {
     let rec = recognizer()?;
     let mut out = Transcript::default();
+    let total = samples.len();
     for (offset, chunk) in audio::split_for_model(samples, SAMPLE_RATE, MAX_CHUNK_SECONDS) {
+        let done = offset + chunk.len();
         if chunk.len() < (SAMPLE_RATE as usize) / 4 {
+            progress(done, total);
             continue;
         }
         let stream = rec.create_stream();
         let audio = padded(chunk);
         stream.accept_waveform(SAMPLE_RATE as i32, &audio);
         rec.decode(&stream);
-        let Some(result) = stream.get_result() else { continue };
+        let Some(result) = stream.get_result() else {
+            progress(done, total);
+            continue;
+        };
         // The words' times count from the start of the silence: take it off.
         let start = (offset as f64 - LEAD_SILENCE as f64) / SAMPLE_RATE as f64;
         let mut words = words_from_tokens(&result.tokens, result.timestamps.as_deref().unwrap_or(&[]), start, audio.len() as f64 / SAMPLE_RATE as f64);
@@ -405,6 +417,7 @@ pub fn transcribe(samples: &[f32]) -> Option<Transcript> {
             out.text.push_str(text);
         }
         out.words.extend(words);
+        progress(done, total);
     }
     if !out.text.is_empty() { performance::consider(samples); }
     Some(out)

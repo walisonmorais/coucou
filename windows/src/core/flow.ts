@@ -188,6 +188,8 @@ export interface NotesState {
   notes: Note[];
   recording: string | null;
   working: string[];
+  /** How far each transcript being written is, 0…100 (Rust's notes/mod.rs). */
+  progress?: Record<string, number>;
 }
 
 export interface Announcement {

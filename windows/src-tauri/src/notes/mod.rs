@@ -11,7 +11,8 @@ pub mod builder;
 #[cfg(windows)]
 mod export;
 
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -92,7 +93,7 @@ impl Channel {
     }
 
     /// A stretch ending on a pause (or a long one) for the live transcript.
-    fn take_chunk(&mut self) -> Option<(f64, Vec<f32>)> {
+    fn take_chunk(&mut self) -> Option<Taken> {
         let rate = speech::SAMPLE_RATE as usize;
         if self.live.len() < rate * 3 / 2 {
             return None;
@@ -102,14 +103,11 @@ impl Channel {
         if !quiet && self.live.len() < rate * 12 {
             return None;
         }
-        let start = self.live_start as f64 / rate as f64;
-        let chunk = std::mem::take(&mut self.live);
+        let from = self.live_start;
+        let samples = std::mem::take(&mut self.live);
         self.live_start = self.total;
-        let peak = chunk.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
-        if peak < 0.01 {
-            return None;
-        }
-        Some((start, chunk))
+        let peak = samples.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
+        Some(Taken { from, silent: peak < 0.01, samples })
     }
 
     fn close(&mut self) {
@@ -117,6 +115,74 @@ impl Channel {
             let _ = w.finish();
         }
     }
+}
+
+/// A stretch the live transcript takes from a recording.
+struct Taken {
+    /// Where it starts, in samples from the start of the recording.
+    from: usize,
+    /// Nobody speaks in it: nothing to transcribe.
+    silent: bool,
+    samples: Vec<f32>,
+}
+
+/// What the live transcript already wrote of one recording: a stretch of
+/// samples and its words, timed from the start of the recording. The final
+/// transcript reuses them and writes only the stretches missing (the end of
+/// the call, or a moment the voice model was not loaded yet).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct LivePiece {
+    from: usize,
+    to: usize,
+    /// (text, start, end), in seconds.
+    words: Vec<(String, f64, f64)>,
+}
+
+/// `mic.live.jsonl` / `system.live.jsonl`: one piece per line, appended as the call goes.
+fn live_path(dir: &Path, recording: &str) -> PathBuf {
+    dir.join(format!("{recording}.live.jsonl"))
+}
+
+fn save_live(path: &Path, piece: &LivePiece) {
+    use std::io::Write;
+    let Ok(line) = serde_json::to_string(piece) else { return };
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{line}");
+    }
+}
+
+/// The pieces kept for a recording; a line cut short by a crash is left out.
+fn read_live(path: &Path) -> Vec<LivePiece> {
+    std::fs::read_to_string(path)
+        .map(|text| text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect())
+        .unwrap_or_default()
+}
+
+/// The stretches of `0..total` samples no piece covers.
+fn gaps(pieces: &[LivePiece], total: usize) -> Vec<(usize, usize)> {
+    let mut covered: Vec<(usize, usize)> = pieces
+        .iter()
+        .map(|p| (p.from.min(total), p.to.min(total)))
+        .filter(|(from, to)| from < to)
+        .collect();
+    covered.sort_unstable();
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (from, to) in covered {
+        if from > at {
+            out.push((at, from));
+        }
+        at = at.max(to);
+    }
+    if at < total {
+        out.push((at, total));
+    }
+    out
+}
+
+/// How many samples of a recording the live transcript missed.
+fn missing(pieces: &[LivePiece], total: usize) -> usize {
+    gaps(pieces, total).iter().map(|(from, to)| to - from).sum()
 }
 
 struct Recording {
@@ -133,6 +199,8 @@ pub struct NoteTaker {
     recording: Mutex<Option<Recording>>,
     /// Notes whose transcript or summary is being written.
     working: Mutex<Vec<String>>,
+    /// How far each transcript being written is, 0…100.
+    progress: Mutex<HashMap<String, u8>>,
     starting: AtomicBool,
 }
 
@@ -223,6 +291,7 @@ pub fn setup(app: &AppHandle) {
         notes: Mutex::new(notes),
         recording: Mutex::new(None),
         working: Mutex::new(Vec::new()),
+        progress: Mutex::new(HashMap::new()),
         starting: AtomicBool::new(false),
     });
     app.manage(taker.clone());
@@ -328,8 +397,8 @@ fn start_inner(app: &AppHandle, taker: &Arc<NoteTaker>) -> Result<String, String
 }
 
 /// Every second while recording: the stretches ending on a pause go to
-/// Parakeet for the live transcript (the final one is written again from the
-/// whole recording).
+/// Parakeet for the live transcript. Each one's words are kept next to the
+/// recording, so the final transcript only writes what the live one missed.
 fn spawn_live(
     app: AppHandle,
     taker: Arc<NoteTaker>,
@@ -357,20 +426,34 @@ fn spawn_live(
                 pill::announce(&app, "mic", "#F7B32B", text, None, 30);
                 break;
             }
-            let mut channels = vec![(mic.clone(), builder::ME)];
+            let dir = note_dir(&id);
+            let mut channels = vec![(mic.clone(), builder::ME, live_path(&dir, "mic"))];
             if let Some(s) = &system {
-                channels.push((s.clone(), "others"));
+                channels.push((s.clone(), "others", live_path(&dir, "system")));
             }
-            for (channel, speaker) in channels {
+            for (channel, speaker, file) in channels {
                 let chunk = channel.lock().unwrap().take_chunk();
-                let Some((start, samples)) = chunk else { continue };
+                let Some(Taken { from, silent, samples }) = chunk else { continue };
+                let to = from + samples.len();
+                let start = from as f64 / speech::SAMPLE_RATE as f64;
+                if silent {
+                    if !stop.load(Ordering::Relaxed) {
+                        save_live(&file, &LivePiece { from, to, words: Vec::new() });
+                    }
+                    continue;
+                }
                 let Some(transcript) = speech::transcribe(&samples) else { continue };
+                if stop.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let words = transcript.words.iter().map(|w| (w.text.clone(), w.start + start, w.end + start)).collect();
+                save_live(&file, &LivePiece { from, to, words });
                 let text = transcript.text.trim().to_string();
-                if text.is_empty() || stop.load(Ordering::Relaxed) {
+                if text.is_empty() {
                     continue;
                 }
                 last_words = std::time::Instant::now();
-                let end = start + samples.len() as f64 / speech::SAMPLE_RATE as f64;
+                let end = to as f64 / speech::SAMPLE_RATE as f64;
                 taker.change(&app, &id, |n| {
                     n.lines.push(Line { id: crate::flow::text::new_id(), speaker: speaker.into(), start, end, text });
                     n.lines.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
@@ -443,13 +526,66 @@ pub fn shutdown(app: &AppHandle) {
     });
 }
 
-fn words_in(path: &std::path::Path) -> Result<(Vec<TimedWord>, Vec<f32>), String> {
+fn samples_of(path: &std::path::Path) -> Result<Vec<f32>, String> {
     if !path.exists() {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok(Vec::new());
     }
-    let samples = audio::read_wav(path).map_err(|e| e.to_string())?;
-    let transcript = speech::transcribe(&samples).ok_or_else(|| t("Download the voice model first, in Coucou → Settings → Recognition."))?;
-    Ok((transcript.words, samples))
+    audio::read_wav(path).map_err(|e| e.to_string())
+}
+
+/// The words of a recording: the live transcript's, plus the stretches it
+/// missed, written now. `progress` gets how many samples are written now.
+fn words_of(samples: &[f32], live: &[LivePiece], mut progress: impl FnMut(usize)) -> Result<Vec<TimedWord>, String> {
+    let rate = speech::SAMPLE_RATE as f64;
+    let mut words: Vec<TimedWord> = live
+        .iter()
+        .filter(|p| p.from < samples.len())
+        .flat_map(|p| p.words.iter().map(|(text, start, end)| TimedWord { text: text.clone(), start: *start, end: *end }))
+        .collect();
+    let mut written = 0;
+    for (from, to) in gaps(live, samples.len()) {
+        // Too short for a word (the model skips it anyway).
+        if to - from >= speech::SAMPLE_RATE as usize / 4 {
+            let before = written;
+            let transcript = speech::transcribe_with_progress(&samples[from..to], |done, _| progress(before + done))
+                .ok_or_else(|| t("Download the voice model first, in Coucou → Settings → Recognition."))?;
+            let offset = from as f64 / rate;
+            words.extend(transcript.words.into_iter().map(|w| TimedWord { start: w.start + offset, end: w.end + offset, ..w }));
+        }
+        written += to - from;
+        progress(written);
+    }
+    words.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
+    Ok(words)
+}
+
+/// Where the transcript stops counting: telling the voices apart takes the rest.
+const TRANSCRIBED_PERCENT: f64 = 90.0;
+
+/// How far a transcript is, 0…`TRANSCRIBED_PERCENT`: the samples of both
+/// recordings already turned into words, out of all of them.
+fn transcript_percent(done: usize, total: usize) -> u8 {
+    if total == 0 {
+        return 0;
+    }
+    let share = (done.min(total) as f64) / (total as f64);
+    (share * TRANSCRIBED_PERCENT).floor() as u8
+}
+
+impl NoteTaker {
+    /// Keeps how far `id`'s transcript is, and tells the Coucou window when the number changes.
+    fn set_progress(&self, app: &AppHandle, id: &str, percent: u8) {
+        let changed = self.progress.lock().unwrap().insert(id.to_string(), percent) != Some(percent);
+        if changed {
+            let _ = app.emit_to(crate::HUB_LABEL, "notes-progress", NoteProgress { id: id.to_string(), percent });
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct NoteProgress {
+    id: String,
+    percent: u8,
 }
 
 /// Writes the transcript from the recordings, then the summary, then deletes the audio.
@@ -472,6 +608,7 @@ fn process(app: &AppHandle, id: &str) {
         });
     }
     taker.working.lock().unwrap().retain(|w| w != id);
+    taker.progress.lock().unwrap().remove(id);
     if result.is_ok() {
         let engine = crate::flow::get(app).map(|f| f.store.lock().unwrap().prefs.summary_engine).unwrap_or_default();
         if engine != SummaryEngine::Off && (engine != SummaryEngine::Claude || crate::flow::cleanup::has_key()) {
@@ -498,8 +635,24 @@ fn transcript(app: &AppHandle, taker: &Arc<NoteTaker>, id: &str) -> Result<(), S
         return Err(t("The recording of this call is gone."));
     }
     let me = t("Me");
-    let (mine, mic_samples) = words_in(&mic_path)?;
-    let (theirs, system_samples) = words_in(&system_path)?;
+    let mic_samples = samples_of(&mic_path)?;
+    let system_samples = samples_of(&system_path)?;
+    let mic_live = read_live(&live_path(&dir, "mic"));
+    let system_live = read_live(&live_path(&dir, "system"));
+    // One percentage for both recordings, over what the live transcript missed:
+    // the microphone first, then the computer's sound.
+    let mic_missing = missing(&mic_live, mic_samples.len());
+    let total = mic_missing + missing(&system_live, system_samples.len());
+    crate::log::line(format!(
+        "notes: {} s of {} s left to transcribe after the live transcript",
+        total / speech::SAMPLE_RATE as usize,
+        (mic_samples.len() + system_samples.len()) / speech::SAMPLE_RATE as usize
+    ));
+    taker.set_progress(app, id, 0);
+    let mine = words_of(&mic_samples, &mic_live, |done| taker.set_progress(app, id, transcript_percent(done, total)))?;
+    let theirs = words_of(&system_samples, &system_live, |done| taker.set_progress(app, id, transcript_percent(mic_missing + done, total)))?;
+    // The words are written; telling the voices apart is the last step.
+    taker.set_progress(app, id, TRANSCRIBED_PERCENT as u8);
     let built = if theirs.len() >= 5 {
         // A call: you on the microphone, the others on the computer's sound.
         let turns = speech::diarize(&system_samples);
@@ -526,6 +679,8 @@ fn transcript(app: &AppHandle, taker: &Arc<NoteTaker>, id: &str) -> Result<(), S
     });
     let _ = std::fs::remove_file(&mic_path);
     let _ = std::fs::remove_file(&system_path);
+    let _ = std::fs::remove_file(live_path(&dir, "mic"));
+    let _ = std::fs::remove_file(live_path(&dir, "system"));
     crate::log::line(format!("notes: transcript of {count} lines"));
     Ok(())
 }
@@ -653,6 +808,8 @@ pub struct NotesState {
     notes: Vec<Note>,
     recording: Option<String>,
     working: Vec<String>,
+    /// How far each transcript being written is, 0…100.
+    progress: HashMap<String, u8>,
 }
 
 #[tauri::command]
@@ -661,6 +818,7 @@ pub fn notes_state(taker: State<Arc<NoteTaker>>) -> NotesState {
         notes: taker.notes.lock().unwrap().clone(),
         recording: taker.recording.lock().unwrap().as_ref().map(|r| r.id.clone()),
         working: taker.working.lock().unwrap().clone(),
+        progress: taker.progress.lock().unwrap().clone(),
     }
 }
 
@@ -786,5 +944,49 @@ mod auto_stop_tests {
         assert_eq!(auto_stop(min(60), min(15)), Some(AutoStop::Silence));
         assert_eq!(auto_stop(min(240), min(1)), Some(AutoStop::Length));
         assert_eq!(auto_stop(min(14), min(14)), None);
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+
+    fn piece(from: usize, to: usize) -> LivePiece {
+        LivePiece { from, to, words: Vec::new() }
+    }
+
+    #[test]
+    fn only_what_the_live_transcript_missed_is_written_again() {
+        assert_eq!(gaps(&[], 100), vec![(0, 100)]);
+        assert_eq!(gaps(&[piece(0, 100)], 100), vec![]);
+        // The model not loaded yet at the start, and the end of the call.
+        assert_eq!(gaps(&[piece(30, 60), piece(60, 80)], 100), vec![(0, 30), (80, 100)]);
+        // Out of order, overlapping, past the end.
+        assert_eq!(gaps(&[piece(50, 120), piece(10, 20), piece(15, 30)], 100), vec![(0, 10), (30, 50)]);
+        assert_eq!(missing(&[piece(30, 60), piece(60, 80)], 100), 50);
+    }
+
+    #[test]
+    fn the_live_pieces_survive_a_crash_mid_line() {
+        let dir = std::env::temp_dir().join(format!("coucou-live-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = live_path(&dir, "mic");
+        let _ = std::fs::remove_file(&path);
+        let first = LivePiece { from: 0, to: 16_000, words: vec![("Bonjour".into(), 0.2, 0.6)] };
+        save_live(&path, &first);
+        save_live(&path, &piece(16_000, 32_000));
+        std::fs::OpenOptions::new().append(true).open(&path).and_then(|mut f| std::io::Write::write_all(&mut f, b"{\"from\":32")).unwrap();
+        assert_eq!(read_live(&path), vec![first, piece(16_000, 32_000)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_percentage_counts_both_recordings_and_stops_before_the_voices() {
+        assert_eq!(transcript_percent(0, 0), 0);
+        assert_eq!(transcript_percent(0, 1_000), 0);
+        assert_eq!(transcript_percent(500, 1_000), 45);
+        assert_eq!(transcript_percent(1_000, 1_000), TRANSCRIBED_PERCENT as u8);
+        // A piece past the end never goes beyond what the words are worth.
+        assert_eq!(transcript_percent(1_200, 1_000), TRANSCRIBED_PERCENT as u8);
     }
 }
