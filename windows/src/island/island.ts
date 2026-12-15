@@ -1026,6 +1026,9 @@ export class Island {
       if (this.collapsed) this.sendCollapsedSize();
     }
     this.applyGeometry();
+    // The window starts at the full panel; a closed island that no mode change
+    // has folded yet (the layout can arrive after the greeting) folds it now.
+    if (State.mode === "hidden" && !this.collapsed && this.collapseTimer == null) this.updateWindowCollapsed();
     this.ensureRunning();
   }
 
