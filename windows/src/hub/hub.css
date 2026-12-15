@@ -929,7 +929,7 @@ button.hub-icon svg {
   border-color: rgba(251, 146, 60, 0.6);
 }
 
-.hub-card button:not(.switch):not(.keycap):not(.pos-cell):not(.hub-btn):not(.hub-icon):not(.hub-keycap-btn):not(.swatch) {
+.hub-card button:not(.switch):not(.keycap):not(.pos-cell):not(.hub-btn):not(.hub-icon):not(.hub-keycap-btn):not(.swatch):not(.brain-depth) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -946,7 +946,7 @@ button.hub-icon svg {
   transition: background 0.12s ease;
 }
 
-.hub-card button:not(.switch):not(.keycap):not(.pos-cell):not(.hub-btn):not(.hub-icon):not(.hub-keycap-btn):not(.swatch):hover:not(:disabled) {
+.hub-card button:not(.switch):not(.keycap):not(.pos-cell):not(.hub-btn):not(.hub-icon):not(.hub-keycap-btn):not(.swatch):not(.brain-depth):hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.15);
 }
 
@@ -3420,6 +3420,7 @@ button.galaxy-hbar:hover:not(:disabled) {
 button.brain-depth {
   display: flex;
   align-items: flex-start;
+  justify-content: flex-start;
   gap: 12px;
   width: 100%;
   padding: 4px 0;
@@ -3432,6 +3433,12 @@ button.brain-depth {
 button.brain-depth:hover:not(:disabled) {
   background: transparent;
   transform: none;
+}
+
+button.brain-depth .text {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: start;
 }
 
 button.brain-depth .title {
