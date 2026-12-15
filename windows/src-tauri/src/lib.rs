@@ -1455,6 +1455,20 @@ pub fn run() {
                 }
             }
             gate.collapsed.store(false, Ordering::Relaxed);
+            // At login the displays, the taskbar and the DPI scale settle after
+            // Coucou starts: place the island again a few times so the floating
+            // pill ends up on its saved spot, not wherever it first landed.
+            {
+                let (settle_app, settle_gate) = (handle.clone(), gate.clone());
+                std::thread::spawn(move || {
+                    let mut waited = 0;
+                    for at in [2u64, 5, 10, 20, 40] {
+                        std::thread::sleep(std::time::Duration::from_secs(at - waited));
+                        waited = at;
+                        island::reposition_now(&settle_app, &settle_gate);
+                    }
+                });
+            }
             // Nothing drawn yet, so nothing takes the mouse until the page
             // reports the island's shape.
             if !platform::CURSOR_POLL {

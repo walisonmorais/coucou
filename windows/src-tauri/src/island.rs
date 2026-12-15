@@ -1169,7 +1169,10 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, collapsed: Option<(f64, f64)>
         floating_on(&s).then(|| s.island_spot.clone())
     });
     if let Some(saved_spot) = floating {
-        let Some((m, spot)) = floating_display(app, pref, saved_spot.as_ref()) else { return };
+        let Some((m, spot)) = floating_display(app, pref, saved_spot.as_ref()) else {
+            crate::log::line("island: no display to place the floating pill on yet".to_string());
+            return;
+        };
         if let Some(ref prev) = saved_spot {
             if prev.display.is_none() {
                 if let Some(shared) = app.try_state::<crate::Shared>() {
@@ -1197,6 +1200,14 @@ pub fn apply_geometry(app: &AppHandle, pref: &str, collapsed: Option<(f64, f64)>
             (pw as f64, ph as f64),
             collapsed.is_some(),
         );
+        if *PLACED_GEOMETRY.lock().unwrap() != Some((pos.0, pos.1, pw, ph)) {
+            crate::log::line(format!(
+                "island: floating pill on {} (scale {scale}) at ({},{}) {pw}x{ph}",
+                describe(&m).key(),
+                pos.0,
+                pos.1
+            ));
+        }
         place_window(&win, &m, pos, pw, ph);
         set_layout(&win, next);
         return;
@@ -1264,7 +1275,10 @@ fn current_screen_key(app: &AppHandle) -> Option<ScreenKey> {
     ))
 }
 
-fn reposition_now(app: &AppHandle, gate: &PollGate) {
+pub fn reposition_now(app: &AppHandle, gate: &PollGate) {
+    if DRAGGING.load(Ordering::Relaxed) {
+        return;
+    }
     let pref = app
         .try_state::<crate::Shared>()
         .map(|s| s.settings.lock().unwrap().screen.clone())
