@@ -1275,6 +1275,16 @@ fn current_screen_key(app: &AppHandle) -> Option<ScreenKey> {
     ))
 }
 
+/// Tells the island page where it sits, whether or not that changed. The page
+/// loads before `setup` has placed the window, so what it asked for first was
+/// the default (non-floating) layout, and the `island-layout` sent while the
+/// window was being placed came before it listened. Said again once it has.
+pub fn announce_layout(app: &AppHandle) {
+    if let Some(win) = window(app) {
+        let _ = win.emit("island-layout", layout());
+    }
+}
+
 pub fn reposition_now(app: &AppHandle, gate: &PollGate) {
     if DRAGGING.load(Ordering::Relaxed) {
         return;

@@ -1462,10 +1462,11 @@ pub fn run() {
                 let (settle_app, settle_gate) = (handle.clone(), gate.clone());
                 std::thread::spawn(move || {
                     let mut waited = 0;
-                    for at in [2u64, 5, 10, 20, 40] {
+                    for at in [1u64, 2, 4, 8, 15, 30, 60] {
                         std::thread::sleep(std::time::Duration::from_secs(at - waited));
                         waited = at;
                         island::reposition_now(&settle_app, &settle_gate);
+                        island::announce_layout(&settle_app);
                     }
                 });
             }
